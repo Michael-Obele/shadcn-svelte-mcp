@@ -168,6 +168,32 @@ export function buildIndex(items: CatalogItem[]): CatalogIndex {
   return { db };
 }
 
+const indexCache = new WeakMap<CatalogItem[], Map<string, CatalogIndex>>();
+
+/**
+ * Builds (or reuses) an index for a filtered view of a catalog.
+ *
+ * The catalog object is stable across calls (memory cache), so keying by the
+ * item array plus the filter key avoids rebuilding Orama's index on every
+ * search while still allowing separate type/category views.
+ */
+export function getIndexForFilter(
+  allItems: CatalogItem[],
+  filterKey: string,
+  predicate: (item: CatalogItem) => boolean,
+): CatalogIndex {
+  let byKey = indexCache.get(allItems);
+  if (!byKey) {
+    byKey = new Map<string, CatalogIndex>();
+    indexCache.set(allItems, byKey);
+  }
+  const existing = byKey.get(filterKey);
+  if (existing) return existing;
+  const index = buildIndex(allItems.filter(predicate));
+  byKey.set(filterKey, index);
+  return index;
+}
+
 /** BM25 tuning. `k1` caps term-frequency gains, `b` normalizes for length. */
 const BM25 = { k1: 1.2, b: 0.75 } as const;
 
@@ -264,8 +290,11 @@ export function searchOnce(
   // off entirely whenever enough non-primitives match - including for an
   // explicit "headless primitive" query. Trade the final slot for the best
   // primitive so one is always represented, while components keep the lead.
+  // Never do this for limit 1: that would replace the one relevant component
+  // with a primitive the caller did not ask for.
   const capped = ranked.slice(0, limit);
   if (
+    limit > 1 &&
     capped.length === limit &&
     !capped.some((entry) => entry.document.type === "bits-ui")
   ) {

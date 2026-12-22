@@ -50,7 +50,7 @@ The server supports two transport protocols:
                                                        │
                                                ┌───────┴───────┐
                                                │  Tools (5) +  │
-                                               │  Prompts (4)  │
+                                               │  Prompts (5)  │
                                                └───────────────┘
 ```
 
@@ -94,30 +94,37 @@ export const myTool = defineTool(
 
 ### 1. shadcnSvelteListTool
 
-- **Purpose**: Lists all available shadcn-svelte components
-- **Input**: None
-- **Output**: Array of component metadata
-- **Caching**: 3-day TTL
+- **Purpose**: Lists the live catalog (components, blocks, charts, docs, utilities, Bits UI primitives)
+- **Input**: `type?`, `category?`, `style?`
+- **Output**: Grouped markdown inventory with categories
+- **Caching**: style-scoped registry + catalog cache, 3-day TTL
 
 ### 2. shadcnSvelteGetTool
 
-- **Purpose**: Retrieves detailed documentation for a specific component
-- **Input**: Component name
-- **Output**: Installation instructions, usage examples, props
-- **Caching**: 3-day TTL with real-time fallback
+- **Purpose**: Retrieves metadata, usage, and (on request) full docs/source for a component, block, chart, or doc
+- **Input**: `name`, `type`, `packageManager?`, `style?`, `detail?` (`lean` default, `full` adds `rawContent`)
+- **Output**: Structured JSON with install command, import path, exports, dependencies, registry dependencies, variants, sizes, usage, composition, and docs links
+- **Caching**: 3-day TTL with in-flight request deduplication; docs and registry fetched in parallel
 
 ### 3. shadcnSvelteSearchTool
 
-- **Purpose**: Concept-aware search across components, blocks, charts, docs, and Bits UI primitives, with typo tolerance
-- **Input**: `query?` or `queries?` (multi-query), `type?`, `category?`, `limit?`, `packageManager?`
+- **Purpose**: Concept-aware search across components, blocks, charts, docs, utilities, and Bits UI primitives, with typo tolerance
+- **Input**: `query?` or `queries?` (multi-query), `type?`, `category?`, `limit?`, `packageManager?`, `style?`
 - **Output**: Ranked matches grouped by type, with category, description, install command, and the exact get call per match
-- **Technology**: BM25 (@orama/orama, k1 1.2 / b 0.75) over a multi-field index (name/keywords/title/category/description), with per-field boost, a function-word filter on the query, and a sort key that keeps Bits UI primitives behind components
+- **Technology**: BM25 (@orama/orama, k1 1.2 / b 0.75) over a multi-field index (name/keywords/title/category/description), with per-field boost, a function-word filter on the query, a sort key that keeps Bits UI primitives behind components, and a per-catalog cached index for repeated searches
 
 ### 4. shadcnSvelteIconsTool
 
-- **Purpose**: Lucide Svelte icon browsing and search
-- **Input**: `query?`, `limit?`, `packageManager?`
-- **Output**: Markdown list with icon names, tag summaries, and usage snippet for `@lucide/svelte`
+- **Purpose**: Lucide icon browsing and search
+- **Input**: `query?`, `names?`, `limit?`, `importLimit?`, `packageManager?`
+- **Output**: Markdown list with real icon names, tag summaries, and `@lucide/svelte` usage snippets
+- **Data source**: compact `lucide-static` tags asset (icon keys + tags); icon-nodes asset is only a fallback
+
+### 5. bitsUiGetTool
+
+- **Purpose**: Underlying Bits UI primitive API, used only after `shadcn-svelte-get` provides an exact primitive name
+- **Input**: `name`, `packageManager?`
+- **Output**: Structured JSON with API reference and docs body (API section not duplicated)
 
 ## Web Scraping Architecture
 
@@ -126,26 +133,27 @@ The server uses multi-strategy web scraping to fetch documentation:
 ### Strategies
 
 1. **Direct Markdown Fetching**
-   - Fetches `.md` files directly from shadcn-svelte.com
+   - Fetches `.md` files directly from shadcn-svelte.com and Bits UI
    - Used for component documentation
    - Fastest and most reliable
 
-2. **Crawlee + Playwright**
-   - Browser automation for JavaScript-heavy pages
-   - Used for charts, themes, and interactive content
-   - Handles SPA routing and dynamic content
-
-3. **Cheerio + Turndown**
+2. **Cheerio + Turndown**
    - HTML parsing fallback
    - Converts HTML to Markdown
-   - Used when other strategies fail
+   - Used when direct markdown is unavailable
+
+### Project context and style-scoped registry
+
+- Local runs read `components.json` for `style`, `registry`, aliases, `iconLibrary`, and `base`. Package manager precedence: tool `packageManager` option → `SHADCN_SVELTE_PACKAGE_MANAGER` → `package.json` `packageManager`/`devEngines` → lockfile → Bun runtime → npm. The `install-component`, `project-init`, and `cli-usage` prompts also accept `packageManager` including `bun`. When running under Bun in a project pinning another Bun via `packageManager`, `scripts/eval-skill.mjs` sets `BUN_DISABLE_PACKAGE_MANAGER_VERSION=1` so the local MCP starts instead of waiting on a version download.
+- Registry URLs follow the CLI layout: `<registry>/styles/<style>/index.json` and `<registry>/styles/<style>/<relativeUrl>`; the default style is `nova`.
+- Registry items are cached by URL; catalog sources (`llms.txt`, registry index, Bits UI list) are fetched in parallel with in-flight deduplication.
 
 ### Caching Strategy
 
 - **Memory Cache**: Fast in-memory LRU (50 entries) for hot docs
-- **Disk Cache**: Persistent `.cache/` storage on Node/Bun (3-day TTL)
-- **Cache Keys**: URL hash → `cache_<hash>.json`
-- **Fallback**: Real-time fetching when cache misses
+- **Disk Cache**: Persistent `.cache/` storage on Node/Bun (3-day TTL), stored as compact JSON
+- **Cache Keys**: URL hash → `cache_<hash>.json`; catalog keys include the style registry URL
+- **Fallback**: Real-time fetching when cache misses; concurrent identical fetches share one request
 
 ## Deployment Architecture
 
@@ -226,8 +234,15 @@ claude mcp add shadcn-svelte --url https://shadcnmcp.svelte-apps.me/mcp
 ### Response Times
 
 - **Cached content**: <100ms
-- **Fresh scraping**: 1-3 seconds
-- **Cold start (Railway)**: +1-2 seconds
+- **Fresh scraping**: depends on upstream latency; docs + registry fetch in parallel
+- **Cold start (Fly/Render)**: +1-2 seconds
+
+### Token leanness
+
+- `shadcn-svelte-get` defaults to `detail: "lean"` (metadata + one usage snippet) and omits full docs/source; `detail: "full"` opts in.
+- Search builds its Orama index once per catalog and filter view, then reuses it.
+- Icons load a single compact tags asset instead of both tags and icon nodes.
+- Server instructions and tool descriptions stay short; detailed routing lives in the `tool-usage` prompt.
 
 ### Scaling
 

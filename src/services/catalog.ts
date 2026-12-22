@@ -16,6 +16,12 @@ import { getFromCache, saveToCache } from "./cache-manager.js";
 import { discoverRegistry } from "./component-discovery.js";
 import { discoverBitsUIComponents } from "./bits-ui-discovery.js";
 import {
+  resolveProjectContext,
+  styleRegistryUrl,
+  DEFAULT_REGISTRY,
+  DEFAULT_STYLE,
+} from "./project-context.js";
+import {
   bitsUiComponentUrl,
   sectionAnchorUrl,
   shadcnComponentUrl,
@@ -61,7 +67,7 @@ const LLMS_URL = "https://www.shadcn-svelte.com/llms.txt";
  * fix silently waits for the old entry to expire - or forever, if the cache
  * is only ever written by a long-lived process.
  */
-const CACHE_KEY = "catalog:llms:v2";
+const CACHE_KEY = "catalog:llms:v3";
 
 /** `- [Title](url): Description` — the shape of every llms.txt entry. */
 const ENTRY_RE = /^-\s*\[([^\]]+)\]\((https?:\/\/[^\s)]+?)\)\s*(?::\s*(.+?))?$/;
@@ -87,17 +93,6 @@ const KEYWORD_STOPWORDS = new Set([
 export function tokenizeWords(input: string): string[] {
   return input.toLowerCase().split(WORD_SPLIT_RE).filter(Boolean);
 }
-
-/**
- * Categories for registry-only components that have no llms.txt entry.
- *
- * Without these they fall back to a generic "Components" bucket, which the
- * list tool then renders as a second, oddly-named heading alongside the real
- * site categories.
- */
-const REGISTRY_CATEGORY_HINTS: Record<string, string> = {
-  form: "Form & Input",
-};
 
 /** Search keywords from name/title/category — the site's own vocabulary. */
 function deriveKeywords(...parts: Array<string | undefined>): string[] {
@@ -174,7 +169,7 @@ function entryToItem(entry: LlmsEntry): CatalogItem | null {
       name,
       title: entry.title,
       type: "component",
-      category: entry.category || REGISTRY_CATEGORY_HINTS[name] || "Components",
+      category: entry.category || "Components",
       description: entry.description || `The ${entry.title} component.`,
       url: shadcnComponentUrl(name),
       keywords: deriveKeywords(name, entry.title, entry.category),
@@ -203,8 +198,6 @@ function entryToItem(entry: LlmsEntry): CatalogItem | null {
 function registryCategory(name: string, isChart: boolean): string {
   const parts = name.split("-");
   if (isChart) return titleCase(parts[1] ?? "other");
-  if (name.startsWith("demo-sidebar")) return "Demo Sidebar";
-  if (name.startsWith("new-components")) return "New Components";
   return titleCase(parts[0] ?? name);
 }
 
@@ -227,7 +220,7 @@ function fallbackComponent(name: string): CatalogItem {
     name,
     title: titleCase(name),
     type: "component",
-    category: REGISTRY_CATEGORY_HINTS[name] || "Components",
+    category: "Components",
     description: `The ${titleCase(name)} component.`,
     url: shadcnComponentUrl(name),
     keywords: deriveKeywords(name),
@@ -246,20 +239,49 @@ function bitsToItem(name: string): CatalogItem {
   };
 }
 
-/** Loads (and caches) the full catalog, merging every live source. */
-export async function getCatalog(): Promise<Catalog> {
-  const cached = await getFromCache<Catalog>(CACHE_KEY);
-  if (cached) {
-    console.log(`[Catalog] Cache hit (${cached.items.length} items)`);
-    return cached;
-  }
+const catalogInFlight = new Map<string, Promise<Catalog>>();
 
-  console.log("[Catalog] Building catalog from llms.txt + registry...");
+/** Loads (and caches) the full catalog, merging every live source. */
+export async function getCatalog(options: {
+  style?: string;
+  registry?: string;
+} = {}): Promise<Catalog> {
+  const context = await resolveProjectContext(options);
+  const style = context.style || DEFAULT_STYLE;
+  const registry = context.registry || DEFAULT_REGISTRY;
+  const cacheKey = `${CACHE_KEY}:${styleRegistryUrl(registry, style)}`;
+  const cached = await getFromCache<Catalog>(cacheKey);
+  if (cached) return cached;
+
+  const existing = catalogInFlight.get(cacheKey);
+  if (existing) return existing;
+
+  const pending = buildCatalog(style, registry, cacheKey);
+  catalogInFlight.set(cacheKey, pending);
+  try {
+    return await pending;
+  } finally {
+    catalogInFlight.delete(cacheKey);
+  }
+}
+
+async function buildCatalog(
+  style: string,
+  registry: string,
+  cacheKey: string,
+): Promise<Catalog> {
+  console.log(`[Catalog] Building catalog (${style}) from llms.txt + registry...`);
   const items: CatalogItem[] = [];
   const seenComponents = new Set<string>();
 
+  // Fetch every live source at once; none depends on another.
+  const [llms, registryItems, bitsUiComponents] = await Promise.all([
+    fetchUrl(LLMS_URL, { useCache: true }),
+    discoverRegistry({ style, registry }),
+    discoverBitsUIComponents(),
+  ]);
+
   // 1. llms.txt — components, docs, utilities, with titles/descriptions/categories.
-  const llms = await fetchUrl(LLMS_URL, { useCache: true });
   if (llms.success && llms.content) {
     for (const entry of parseLlms(llms.content)) {
       const item = entryToItem(entry);
@@ -277,19 +299,18 @@ export async function getCatalog(): Promise<Catalog> {
   }
 
   // 2. Registry — blocks/charts plus UI components missing from llms.txt.
-  const registry = await discoverRegistry();
-  for (const block of registry.blocks)
+  for (const block of registryItems.blocks)
     items.push(registryToItem(block.name, false));
-  for (const chart of registry.charts)
+  for (const chart of registryItems.charts)
     items.push(registryToItem(chart.name, true));
-  for (const ui of registry.ui) {
+  for (const ui of registryItems.ui) {
     if (seenComponents.has(ui.name)) continue;
     seenComponents.add(ui.name);
     items.push(fallbackComponent(ui.name));
   }
 
   // 3. Bits UI — the underlying headless primitives.
-  for (const primitive of await discoverBitsUIComponents()) {
+  for (const primitive of bitsUiComponents) {
     items.push(bitsToItem(primitive.name));
   }
 
@@ -308,7 +329,7 @@ export async function getCatalog(): Promise<Catalog> {
   }
 
   const catalog: Catalog = { items, categories, counts };
-  await saveToCache(CACHE_KEY, catalog);
+  await saveToCache(cacheKey, catalog);
   console.log(
     `[Catalog] Built ${items.length} items across ${categories.length} categories:`,
     counts,

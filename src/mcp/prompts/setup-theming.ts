@@ -9,7 +9,7 @@ export const setupThemingPrompt = definePrompt(
     name: "setup-theming",
     title: "Setup Custom Theming",
     description:
-      "Guide to set up custom theming and CSS variables for shadcn-svelte",
+      "Guide to set up custom theming and semantic CSS tokens for shadcn-svelte",
     schema: v.object({
       themeType: v.optional(
         v.pipe(
@@ -33,99 +33,69 @@ export const setupThemingPrompt = definePrompt(
         role: "assistant",
         content: {
           type: "text",
-          text: `I'll help you set up ${themeType} custom theming for shadcn-svelte. Here's the complete guide:
+          text: `I'll help you set up ${themeType} theming for shadcn-svelte. Fetch the live guide with \`shadcn-svelte-get({ name: "theming", type: "doc" })\` and follow it if details differ.
 
-## ${themeType === "basic" ? "Basic" : themeType === "advanced" ? "Advanced" : "Custom Colors"} Theming Setup
+## How theming works
 
-### Step 1: Update CSS Variables
+shadcn-svelte uses semantic CSS variables (tokens) in your global CSS file, mapped into Tailwind utilities with \`@theme inline\`. Examples: \`background\`/\`foreground\`, \`primary\`/\`primary-foreground\`, \`muted\`/\`muted-foreground\`, \`destructive\`, \`border\`, \`input\`, \`ring\`, chart tokens, and sidebar tokens. Override those tokens instead of rewriting component classes. Dark mode overrides the same tokens under a \`.dark\` selector.
+
 ${
   themeType === "basic"
-    ? `Add these CSS variables to your global stylesheet (usually \`src/app.css\` or \`src/routes/+layout.svelte\`):
+    ? `## Basic theme setup
+
+1. Read \`components.json\` to find the global CSS file (for SvelteKit usually \`src/routes/layout.css\`).
+2. Keep the project's preset/style. Adjust semantic tokens under \`:root\` and \`.dark\` using OKLCH values, and expose any new tokens in \`@theme inline\`:
 
 \`\`\`css
 :root {
-  --background: 0 0% 100%;
-  --foreground: 222.2 84% 4.9%;
-  --card: 0 0% 100%;
-  --card-foreground: 222.2 84% 4.9%;
-  --popover: 0 0% 100%;
-  --popover-foreground: 222.2 84% 4.9%;
-  --primary: 221.2 83.2% 53.3%;
-  --primary-foreground: 210 40% 98%;
-  --secondary: 210 40% 96%;
-  --secondary-foreground: 222.2 84% 4.9%;
-  --muted: 210 40% 96%;
-  --muted-foreground: 215.4 16.3% 46.9%;
-  --accent: 210 40% 96%;
-  --accent-foreground: 222.2 84% 4.9%;
-  --destructive: 0 84.2% 60.2%;
-  --destructive-foreground: 210 40% 98%;
-  --border: 214.3 31.8% 91.4%;
-  --input: 214.3 31.8% 91.4%;
-  --ring: 221.2 83.2% 53.3%;
-  --radius: 0.5rem;
+  --radius: 0.625rem;
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+}
+.dark {
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+}
+@theme inline {
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --radius-lg: var(--radius);
 }
 \`\`\``
     : themeType === "advanced"
-      ? `For advanced theming, create a theme system with multiple color schemes:
+      ? `## Advanced theme setup
 
-\`\`\`css
-/* Light theme */
-.light {
-  --background: 0 0% 100%;
-  --foreground: 222.2 84% 4.9%;
-  /* ... other variables */
-}
+Use a preset from \`https://shadcn-svelte.com/create\` (or apply one with the CLI) and make theme switching explicit:
 
-/* Dark theme */
-.dark {
-  --background: 222.2 84% 4.9%;
-  --foreground: 210 40% 98%;
-  /* ... other variables */
-}
-\`\`\`
+- Keep semantic tokens in the global CSS file, with matching \`:root\` and \`.dark\` values.
+- Use the project's dark-mode approach (for example \`mode-watcher\` with a \`.dark\` class) and verify hydration/SSR.
+- Derive radius tokens from \`--radius\` in \`@theme inline\` so one variable controls the scale.
+- Apply presets with the CLI's \`apply\` command; fetch the live \`cli\` doc for exact flags.`
+      : `## Custom colors
 
-Then apply themes dynamically in your app.`
-      : `For custom colors, define your own color palette:
+Define brand tokens as semantic pairs instead of raw palette classes:
 
 \`\`\`css
 :root {
-  --primary: 142 76% 36%;    /* Your brand green */
-  --secondary: 280 100% 70%;  /* Your accent purple */
-  /* ... customize all variables */
+  --brand: oklch(0.62 0.2 145);
+  --brand-foreground: oklch(0.98 0.02 145);
 }
-\`\`\``
+.dark {
+  --brand: oklch(0.7 0.17 145);
+  --brand-foreground: oklch(0.2 0.03 145);
 }
+@theme inline {
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+}
+\`\`\`
 
-### Step 2: Apply to Components
-All shadcn-svelte components will automatically use these CSS variables. No additional changes needed!
-
-### Step 3: Dynamic Theming (Optional)
-${
-  themeType === "advanced"
-    ? `To switch themes dynamically:
-
-\`\`\`svelte
-<script>
-  let theme = $state('light');
-
-  function toggleTheme() {
-    theme = theme === 'light' ? 'dark' : 'light';
-  }
-</script>
-
-<div class={theme}>
-  <!-- Your app content -->
-  <button onclick={toggleTheme}>Toggle Theme</button>
-</div>
-\`\`\``
-    : `For basic theming, your colors are now applied globally.`
+Then use \`bg-brand\` / \`text-brand-foreground\` and check contrast in both themes.`
 }
 
-### Step 4: Testing
-Test your theming by using various components like Button, Card, and Input to ensure colors look correct.
+## Apply and verify
 
-Would you like me to help you customize specific colors or set up a particular theme?`,
+Components consume these tokens automatically through Tailwind utilities. For custom tokens, add both the variable and its \`--color-*\` mapping, run the project's check/build, and verify light/dark contrast and focus rings in the UI. Inspect installed components through \`shadcn-svelte-get\` before overriding their variants or styles.`,
         },
       },
     ],

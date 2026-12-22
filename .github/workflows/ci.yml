@@ -48,6 +48,10 @@ jobs:
       - name: Version sync
         run: bun run check-versions
 
+      # Static validation of the skill, its references, and the eval set.
+      - name: Skill eval static checks
+        run: bun run eval:skill
+
   test:
     name: Smoke test
     runs-on: ubuntu-latest

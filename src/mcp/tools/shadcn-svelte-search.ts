@@ -24,13 +24,16 @@ import { defineTool } from "tmcp/tool";
 import { tool } from "tmcp/utils";
 import * as v from "valibot";
 import {
+  resolvePackageManager,
+} from "../../services/project-context.js";
+import {
   getCatalog,
   type Catalog,
   type CatalogItem,
   type CatalogType,
 } from "../../services/catalog.js";
 import {
-  buildIndex,
+  getIndexForFilter,
   queryTerms,
   searchOnce,
   type ScoredItem,
@@ -77,8 +80,6 @@ function renderScoredResults(
   results: ScoredItem[],
   pm: PackageManager,
   multiTerm: boolean,
-  /** Names that have a Bits UI primitive behind them, so component hits can signpost it. */
-  primitiveNames: Set<string>,
 ): string {
   const grouped = new Map<CatalogType, ScoredItem[]>();
   for (const result of results) {
@@ -103,14 +104,8 @@ function renderScoredResults(
       out += `\n`;
       if (item.description) out += `   ${item.description}\n`;
       const install = installFor(item, pm);
-      if (install) out += `   📦 Install: \`${install}\`\n`;
-      out += `   → ${fetchHint(item)}\n`;
-      // Only for the styled wrapper: it is what the agent should install, and
-      // the primitive is the escape hatch for internals it does not expose.
-      if (item.type === "component" && primitiveNames.has(item.name)) {
-        out += `   🧱 Raw primitive (props, data-attributes, internals): \`bits-ui-get("${item.name}")\`\n`;
-      }
-      out += `\n`;
+      if (install) out += `   Install: \`${install}\`\n`;
+      out += `   → ${fetchHint(item)}\n\n`;
     });
   }
   return out;
@@ -131,7 +126,7 @@ function renderFooter(
     .join(", ")} · **Type**: ${type}`;
   if (category) out += ` · **Category**: ${category}`;
   out += ` · **Results**: ${count}\n\n`;
-  out += `**Fetching a match**: components/blocks/charts → \`shadcn-svelte-get(name, type: "component")\`; docs & utilities → \`shadcn-svelte-get(name, type: "doc")\`; bits-ui primitives → \`bits-ui-get(name)\`.\n\n`;
+  out += `**Fetching a match**: components/blocks/charts → \`shadcn-svelte-get(name, type: "component")\`; docs & utilities → \`shadcn-svelte-get(name, type: "doc")\`; primitive internals → \`bits-ui-get(exactName from get)\`.\n\n`;
   if (seenCategories.length > 0) {
     out += `**Categories in results**: ${seenCategories.join(" · ")}\n`;
   }
@@ -152,7 +147,11 @@ function renderNoResults(
 
   // Suggest closest names from the whole catalog (ignoring filters). Re-running
   // the same query would just fail again, so retry with one term on its own.
-  const catalogIndex = buildIndex(catalog.items);
+  const catalogIndex = getIndexForFilter(
+    catalog.items,
+    "all",
+    () => true,
+  );
   const singleTerm = queryTerms(query).at(-1) ?? query;
   const suggestions = searchOnce(catalogIndex, singleTerm, 3);
   if (suggestions.length > 0) {
@@ -190,15 +189,6 @@ function renderNoResults(
   return out;
 }
 
-/** Component names that have a Bits UI primitive behind them. */
-function primitiveNamesOf(catalog: Catalog): Set<string> {
-  return new Set(
-    catalog.items
-      .filter((item) => item.type === "bits-ui")
-      .map((item) => item.name),
-  );
-}
-
 function formatSingle(
   query: string,
   results: ScoredItem[],
@@ -220,7 +210,6 @@ function formatSingle(
     results,
     pm,
     queryTerms(query).length > 1,
-    primitiveNamesOf(catalog),
   );
   out += renderFooter([query], type, category, results.length, results);
   return out;
@@ -234,7 +223,6 @@ function formatMulti(
   category: string | undefined,
   pm: PackageManager,
 ): string {
-  const primitives = primitiveNamesOf(catalog);
   let out = `# Multi-Search (${queries.length} queries)\n\n`;
   let total = 0;
 
@@ -245,7 +233,7 @@ function formatMulti(
       continue;
     }
     total += section.results.length;
-    out += renderScoredResults(section.results, pm, true, primitives);
+    out += renderScoredResults(section.results, pm, true);
   }
 
   out += renderFooter(
@@ -265,13 +253,13 @@ export const shadcnSvelteSearchTool = defineTool(
   {
     name: "shadcn-svelte-search",
     description:
-      "Search shadcn-svelte components, bits, blocks, charts, docs, and utilities. Send 1-3 KEYWORD terms (nouns naming the thing you want), not a question or a sentence — 'modal', 'data table', 'date picker' work; 'how do I make a modal dialog for my app' does not, because filler words are matched as loosely as real ones and displace the right component. Typo-tolerant and understands concepts (e.g. 'toggle' finds 'switch'). Returns links, categories, install commands, and the exact get call for each match.",
+      "Search the live shadcn-svelte catalog (components, blocks, charts, docs, utilities, Bits UI primitives). Send 1-3 keyword nouns, not a question; pass multiple queries in one call when unsure. Returns links, categories, install commands, and the exact get call per match.",
     schema: v.object({
       query: v.optional(
         v.pipe(
           v.string(),
           v.description(
-            "1-3 keyword terms naming what you want (e.g. 'date picker', 'data table', 'toggle'). Do NOT send a question or a full sentence: filler words ('how', 'make', 'my', 'app') are matched as loosely as real terms and can bury the component you want. Say 'modal', not 'how do I make a modal'.",
+            "1-3 keyword terms naming what you want (e.g. 'date picker', 'data table', 'toggle'). Do NOT send a question or a full sentence: filler words are matched loosely and bury the right component.",
           ),
         ),
       ),
@@ -316,9 +304,18 @@ export const shadcnSvelteSearchTool = defineTool(
       packageManager: v.optional(
         v.pipe(
           v.picklist(["npm", "yarn", "pnpm", "bun"]),
-          v.description("Package manager for rendered install commands"),
+          v.description(
+            "Package manager for rendered install commands (npm, yarn, pnpm, or bun). Auto-detects from package.json packageManager, lockfile, or Bun runtime when omitted.",
+          ),
         ),
-        "npm",
+      ),
+      style: v.optional(
+        v.pipe(
+          v.string(),
+          v.description(
+            "Registry style (e.g. nova, vega, lyra). Defaults to components.json style, then nova.",
+          ),
+        ),
       ),
     }),
   },
@@ -328,7 +325,8 @@ export const shadcnSvelteSearchTool = defineTool(
     type = "all",
     category,
     limit = 10,
-    packageManager = "npm",
+    packageManager,
+    style,
   }) => {
     const searchQueries = (queries ?? [])
       .filter((q): q is string => typeof q === "string" && q.trim().length > 0)
@@ -348,25 +346,31 @@ export const shadcnSvelteSearchTool = defineTool(
     );
 
     try {
-      const catalog = await getCatalog();
+      const pm = await resolvePackageManager(packageManager);
+      const catalog = await getCatalog({ style });
 
-      let filtered = catalog.items;
-      if (type !== "all")
-        filtered = filtered.filter((item) => item.type === type);
-      if (category) {
-        const needle = category.toLowerCase();
-        filtered = filtered.filter((item) =>
-          item.category.toLowerCase().includes(needle),
-        );
-      }
+      const keep = (item: CatalogItem) => {
+        if (type !== "all" && item.type !== type) return false;
+        if (
+          category &&
+          !item.category.toLowerCase().includes(category.toLowerCase())
+        ) {
+          return false;
+        }
+        return true;
+      };
 
-      if (filtered.length === 0) {
+      if (!catalog.items.some(keep)) {
         return tool.text(
           renderNoResults(searchQueries[0], catalog, type, category),
         );
       }
 
-      const index = buildIndex(filtered);
+      const index = getIndexForFilter(
+        catalog.items,
+        `${type}|${category?.toLowerCase() ?? ""}`,
+        keep,
+      );
 
       if (searchQueries.length === 1) {
         const results = searchOnce(index, searchQueries[0], limit);
@@ -377,7 +381,7 @@ export const shadcnSvelteSearchTool = defineTool(
             catalog,
             type,
             category,
-            packageManager,
+            pm,
           ),
         );
       }
@@ -393,7 +397,7 @@ export const shadcnSvelteSearchTool = defineTool(
           catalog,
           type,
           category,
-          packageManager,
+          pm,
         ),
       );
     } catch (error) {

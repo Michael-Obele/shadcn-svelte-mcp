@@ -7,11 +7,17 @@ import {
   type FetchResult,
 } from "../../services/doc-fetcher.js";
 import {
-  isBlock,
+  resolvePackageManager,
+  resolveProjectContext,
+} from "../../services/project-context.js";
+import { findRegistryEntry } from "../../services/component-discovery.js";
+import {
   fetchRegistryItem,
   fetchRegistryItemData,
   registryDependenciesOf,
+  registryExports,
   registryImportPath,
+  extractComposition,
   extractVariantAxes,
   extractExamples,
   extractVariants,
@@ -25,16 +31,16 @@ import {
   toJson,
   shadcnComponentUrl,
   registryBlockUrl,
+  type RegistryItem,
   DISCOVER_STEPS,
   SVELTE_RULES,
   BLOCK_CHART_RULES,
 } from "./utils/shadcn-utils.js";
 
-/** Extract Bits UI component name from a docs URL. */
-
 /**
- * Response interface for structured JSON output
- * Optimized for LLM consumption
+ * Response interface for structured JSON output.
+ * Lean responses carry metadata + one usage snippet; `detail: "full"` adds
+ * the complete docs page or registry source files.
  */
 interface ToolResponse {
   success: boolean;
@@ -60,7 +66,10 @@ interface ToolResponse {
     cliOptions: Record<string, string>;
   };
   importPath?: string;
+  exports?: string[];
   dependencies?: string[];
+  registryDependencies?: string[];
+  files?: string[];
   docs?: {
     main?: string;
     primitive?: string;
@@ -73,6 +82,7 @@ interface ToolResponse {
   variants?: string[];
   /** Prop values for the component's `size` axis, when it declares one. */
   sizes?: string[];
+  composition?: string;
   contextRules?: string[];
   rawContent?: string;
   error?: string;
@@ -91,7 +101,7 @@ export const shadcnSvelteGetTool = defineTool(
   {
     name: "shadcn-svelte-get",
     description:
-      "PRIMARY tool for shadcn-svelte. Get docs for any component, block, chart, or doc section. Use FIRST for shadcn-svelte questions. Svelte only, not React. If the response includes tooling.bitsUi.exactName, that is the only value to pass to bits-ui-get.",
+      "PRIMARY tool for shadcn-svelte. Get any component, block, chart, or doc by name. Returns installCommand, importPath, exports, dependencies, variants, sizes, usage, and (when present) composition. Lean by default; pass detail:\"full\" for the complete docs page or registry source files. The registry style auto-detects from components.json (nova default). Svelte only, not React. If the response includes tooling.bitsUi.exactName, that is the only value to pass to bits-ui-get.",
     schema: v.object({
       name: v.pipe(
         v.string(),
@@ -100,84 +110,142 @@ export const shadcnSvelteGetTool = defineTool(
       type: v.pipe(
         v.picklist(["component", "doc"]),
         v.description(
-          "Type: 'component' for UI components/blocks/charts (including sonner), 'doc' for documentation",
+          "Type: 'component' for UI components/blocks/charts/registry items, 'doc' for documentation",
         ),
       ),
       packageManager: v.optional(
         v.pipe(
           v.picklist(["npm", "yarn", "pnpm", "bun"]),
           v.description(
-            "Preferred package manager to use when rendering installation commands",
+            "Preferred package manager for rendered install snippets (npm, yarn, pnpm, or bun). Auto-detects from package.json packageManager, lockfile, or Bun runtime when omitted.",
           ),
         ),
       ),
+      style: v.optional(
+        v.pipe(
+          v.string(),
+          v.description(
+            "Registry style (e.g. nova, vega, lyra). Defaults to components.json style, then nova.",
+          ),
+        ),
+      ),
+      detail: v.optional(
+        v.pipe(
+          v.picklist(["lean", "full"]),
+          v.description(
+            "lean (default) returns structured metadata and one usage snippet; full adds rawContent (complete docs page or registry file sources).",
+          ),
+        ),
+        "lean",
+      ),
     }),
   },
-  async ({ name, type, packageManager }) => {
+  async ({ name, type, packageManager, style, detail = "lean" }) => {
     const respond = (response: ToolResponse) => tool.text(toJson(response));
+    const options = { style };
+    const pm = await resolvePackageManager(packageManager);
+    const context = await resolveProjectContext(options);
+
+    /** Shared metadata for any registry-sourced item. */
+    const registryFields = (
+      itemName: string,
+      item: RegistryItem | undefined,
+      entryKind?: "ui" | "block" | "chart" | "utility",
+    ): ToolResponse => {
+      const isChart =
+        entryKind === "chart" ||
+        (item?.type === "registry:block" &&
+          itemName.startsWith("chart-"));
+      const isBlock =
+        entryKind === "block" ||
+        isChart ||
+        item?.type === "registry:block";
+      const responseType = isChart ? "chart" : isBlock ? "block" : "component";
+      const exports = registryExports(item);
+      const files = (item?.files ?? [])
+        .map((file) => file.target || file.path)
+        .filter((file): file is string => Boolean(file));
+
+      return {
+        success: true,
+        name: itemName,
+        type: responseType,
+        description:
+          item?.description ||
+          (responseType === "component"
+            ? `UI component (registry source): ${itemName}`
+            : `Block/Chart component: ${itemName}`),
+        installCommand: getInstallCommand(itemName),
+        importPath: registryImportPath(item, itemName),
+        ...(exports.length > 0 ? { exports } : {}),
+        dependencies: registryDependenciesOf(item),
+        ...(item?.registryDependencies?.length
+          ? { registryDependencies: item.registryDependencies }
+          : {}),
+        ...(files.length > 0 ? { files } : {}),
+        docs: {
+          main:
+            responseType === "component"
+              ? shadcnComponentUrl(itemName)
+              : registryBlockUrl(itemName),
+        },
+        contextRules:
+          responseType === "component" ? SVELTE_RULES : BLOCK_CHART_RULES,
+      };
+    };
 
     /** Builds the success envelope for a registry-sourced item. */
-    const registryResponse = (
+    const registryResponse = async (
       itemName: string,
-      registryType: string | undefined,
-      code: string | undefined,
-    ): ToolResponse => ({
-      success: true,
-      name: itemName,
-      type: itemName.startsWith("chart-")
-        ? "chart"
-        : registryType === "registry:ui"
-          ? "component"
-          : "block",
-      description:
-        registryType === "registry:ui"
-          ? `UI component (registry source): ${itemName}`
-          : `Block/Chart component: ${itemName}`,
-      installCommand: getInstallCommand(itemName),
-      docs: { main: registryBlockUrl(itemName) },
-      contextRules: BLOCK_CHART_RULES,
-      rawContent: code,
-    });
+      item: RegistryItem | undefined,
+      entryKind?: "ui" | "block" | "chart" | "utility",
+    ): Promise<ToolResponse> => {
+      const response = registryFields(itemName, item, entryKind);
+      if (detail === "full") {
+        const full = await fetchRegistryItem(itemName, pm, options);
+        if (full.code) response.rawContent = full.code;
+      }
+      return response;
+    };
 
     try {
       if (type === "component") {
-        // Check if this is a block/chart (uses different API)
-        if (isBlock(name)) {
-          const blockResult = await fetchRegistryItem(name, packageManager);
+        const entry = await findRegistryEntry(name, {
+          style: context.style,
+          registry: context.registry,
+        });
 
-          if (!blockResult.success) {
-            return respond({
-              success: false,
-              error: `Block/Chart "${name}" not found: ${blockResult.error}`,
-              suggestion: `The block/chart name "${name}" may not exist. Use shadcn-svelte-list to discover available blocks and charts.`,
-              nextSteps: [
-                `1. Use shadcn-svelte-list with type "blocks" or "charts" to see all available blocks and charts`,
-                `2. Check the correct spelling - block/chart names are case-sensitive`,
-                `3. Visit https://shadcn-svelte.com/blocks to browse all available blocks`,
-                `4. Blocks often have numerical suffixes (e.g., sidebar-03, dashboard-01)`,
-              ],
-            });
+        // Blocks and charts live only in the registry; skip the docs fetch.
+        if (entry?.kind === "block" || entry?.kind === "chart") {
+          const item = await fetchRegistryItemData(name, options);
+          if (item) {
+            return respond(
+              await registryResponse(name, item, entry.kind),
+            );
           }
-
-          return respond(
-            registryResponse(name, blockResult.registryType, blockResult.code),
-          );
+          return respond({
+            success: false,
+            error: `Block/Chart "${name}" not found in the ${context.style} registry`,
+            suggestion: `The block/chart name "${name}" may not exist. Use shadcn-svelte-list to discover available blocks and charts.`,
+            nextSteps: [
+              `1. Use shadcn-svelte-list with type "blocks" or "charts" to see all available blocks and charts`,
+              `2. Check the correct spelling - block/chart names are case-sensitive`,
+              `3. Visit https://shadcn-svelte.com/blocks to browse all available blocks`,
+            ],
+          });
         }
 
-        // Regular component - fetch from component docs
-        const result = await fetchComponentDocs(name, { useCache: true });
+        // Regular component (or an unknown name): docs and registry in parallel.
+        const [result, registryItem] = await Promise.all([
+          fetchComponentDocs(name, { useCache: true }),
+          fetchRegistryItemData(name, options),
+        ]);
 
         if (!result.success || !result.content) {
-          // Fallback: registry-only items (e.g. `form`) have no docs page
-          // but exist in the registry. Try the block/registry fetch.
-          const blockFallback = await fetchRegistryItem(name, packageManager);
-          if (blockFallback.success) {
+          // Registry-only items (e.g. form) have no docs page but exist in the registry.
+          if (registryItem) {
             return respond(
-              registryResponse(
-                name,
-                blockFallback.registryType,
-                blockFallback.code,
-              ),
+              await registryResponse(name, registryItem, entry?.kind),
             );
           }
 
@@ -198,9 +266,9 @@ export const shadcnSvelteGetTool = defineTool(
         // Without it every structured field below would be a guess, and guesses
         // here are worse than absent: a wrong import or dependency list makes
         // the agent write code that does not build.
-        const registryItem = await fetchRegistryItemData(name);
         const registryDeps = registryDependenciesOf(registryItem);
         const axes = extractVariantAxes(registryItem);
+        const exports = registryExports(registryItem);
 
         // The registry config wins outright when present: it is the code that
         // ships, and the docs drift from it (button's docs demonstrate
@@ -248,10 +316,14 @@ export const shadcnSvelteGetTool = defineTool(
           installCommand: getInstallCommand(name),
           importPath:
             registryImportPath(registryItem, name) ?? getImportPath(name),
+          ...(exports.length > 0 ? { exports } : {}),
           // Only report what the registry states. `bits-ui` is not assumed:
           // several components (button, card) are plain elements and do not
           // depend on a primitive package at all.
           dependencies: registryDeps,
+          ...(registryItem?.registryDependencies?.length
+            ? { registryDependencies: registryItem.registryDependencies }
+            : {}),
           docs: {
             main: shadcnComponentUrl(name),
             primitive: result.bitsUiUrl,
@@ -263,13 +335,14 @@ export const shadcnSvelteGetTool = defineTool(
           },
           variants: variants.length > 0 ? variants : undefined,
           sizes: sizes.length > 0 ? sizes : undefined,
+          composition: extractComposition(rawContent),
           contextRules: [
             ...SVELTE_RULES,
             bitsUiName
               ? `Use this shadcn-svelte wrapper for standard app code. Only call bits-ui-get when you specifically need the lower-level \"${bitsUiName}\" primitive internals.`
               : "If no docs.bitsuiName is present, do not switch to bits-ui-get.",
           ],
-          rawContent,
+          ...(detail === "full" ? { rawContent } : {}),
         };
         return respond(response);
       } else if (type === "doc") {

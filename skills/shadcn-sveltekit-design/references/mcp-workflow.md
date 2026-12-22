@@ -1,69 +1,80 @@
 # MCP Workflow
 
-Use the MCP to ground every component, block, chart, icon, and low-level API choice.
+Use the MCP to ground every component, block, chart, icon, and low-level API choice. The catalog is live and style-scoped; this file describes how to use it, not what components exist.
 
-## Tool Order
+## Session persistence
 
-1. Use `shadcn-svelte-search` when the user describes what they want but not the exact component name.
-2. Use `shadcn-svelte-list` when you need a broader inventory of available components, blocks, charts, docs, or Bits UI primitives.
-3. Use `shadcn-svelte-get` as the source of truth before you write install commands, component code, theming guidance, or file structure.
-4. Use `bits-ui-get` only after `shadcn-svelte-get` when you need lower-level API details for the underlying primitive.
+This workflow stays active for the whole session once the skill is loaded. Re-apply it on every follow-up UI request. If the conversation is compacted, re-read the skill and this file instead of reconstructing component names from memory.
 
-- Pass the exact value from `tooling.bitsUi.exactName` or `docs.bitsuiName`.
-- Do not use `bits-ui-get` for normal shadcn-svelte wrapper usage, installation, or page composition.
+## Project detection
 
-5. Use `shadcn-svelte-icons` only for Lucide icon discovery and import examples.
+The MCP auto-detects local project context when it runs over stdio:
 
-## CLI-First Component Rule
+- `components.json` supplies `style`, `registry`, `iconLibrary`, `base` if present, and aliases. Tool calls accept `style` to override it.
+- Package manager precedence: tool `packageManager` option, then `SHADCN_SVELTE_PACKAGE_MANAGER` env, then `package.json` `packageManager`/`devEngines` field, then lockfile (`bun.lock*` → bun, `pnpm-lock.yaml` → pnpm, `yarn.lock` → yarn, `package-lock.json` → npm), then Bun runtime → bun, otherwise npm. Tools and prompts accept `packageManager: "npm" | "yarn" | "pnpm" | "bun"`, so Bun is always selectable even without a lockfile.
+- If running the MCP under Bun in a project that pins another Bun version via `packageManager`, set `BUN_DISABLE_PACKAGE_MANAGER_VERSION=1` so Bun does not try to download the pinned version at startup.
+- Registry URLs are style-scoped by the CLI: `<registry>/styles/<style>/index.json` and `<registry>/styles/<style>/<item>.json`. The default style is `nova` when there is no `components.json`.
+- If a project uses a custom registry in `components.json`, the MCP follows that URL automatically.
 
-- If a component exists in shadcn-svelte, add it with the official CLI instead of hand-writing the vendor component source.
-- Prefer getting the exact CLI command from the MCP first. Use official web docs only as a fallback.
-- The official CLI docs live at `https://www.shadcn-svelte.com/docs/cli`.
-- The documented command shapes are:
-  - `bunx shadcn-svelte@latest init`
-  - `bunx shadcn-svelte@latest add [component]`
-- Adapt the launcher to the user's package manager only after verifying the docs or using MCP output that already rendered the install command.
-- If the task requires modifying the project and tool execution is available, run the verified CLI command yourself rather than pushing that step onto the user.
-- Writing wrappers and page-level composition around installed components is good. Recreating upstream library files from scratch is not.
+Read `components.json` yourself before writing imports or install commands so code uses the real aliases and icon library. The MCP can tell you the correct install command; it does not edit files.
 
-## Anti-Hallucination Rules
+## Tool order
 
-- If the MCP cannot find a component, say that directly.
-- Suggest the closest verified alternative rather than inventing a component name.
-- Never answer CLI questions from memory. Fetch the relevant docs first.
-- When a user asks how to install a component or use the CLI, verify with `shadcn-svelte-get` using the appropriate docs target before giving a command.
-- If the MCP confirms the component exists, prefer running the CLI `add` flow rather than drafting the component internals manually.
-- If the MCP is unavailable and you must research online, verify that the source is official shadcn-svelte documentation before using the command.
+1. **`shadcn-svelte-search`** — start here when the user describes a need without an exact name. Send 1-3 keyword nouns, never a question or sentence. Use several `queries` in one call for multiple surfaces, and `type`/`category` filters when known. Typo tolerance and concept matching are built in.
+2. **`shadcn-svelte-list`** — enumerate components, blocks, charts, docs, utilities, or Bits UI primitives, optionally by category. Use this to learn the catalog's real vocabulary when search returns nothing.
+3. **`shadcn-svelte-get`** — source of truth before code, imports, props, variants, or install commands. Pass `type: "component"` for any component, block, chart, or registry item and `type: "doc"` for documentation pages. Lean responses return structured metadata plus one usage snippet; pass `detail: "full"` for the complete docs page or registry source files.
+4. **`bits-ui-get`** — only after `shadcn-svelte-get` returns `docs.bitsuiName` or `tooling.bitsUi.exactName`, and only when you need lower-level primitive APIs or custom composition. Pass that exact value.
+5. **`shadcn-svelte-icons`** — only for Lucide icons in projects whose `iconLibrary` is Lucide. Verify names with `names`/`query` before importing. Never use it for components.
 
-## Installation Guidance
+## Response fields to use
 
-- Prefer the documented install snippets returned by the MCP.
-- If the user has a preferred package manager, use the `packageManager` option so the returned snippet matches their environment.
-- Detect the package manager from the lockfile before choosing `packageManager`: `bun.lock` / `bun.lockb` → `bun`, `pnpm-lock.yaml` → `pnpm`, `yarn.lock` → `yarn`, `package-lock.json` → `npm`. With no lockfile, default to `bun` (`bunx shadcn-svelte@latest add ...`).
-- Do not rewrite CLI syntax from memory.
-- If the project is not initialized yet, run or guide the `init` flow before `add`, depending on whether command execution is available in the environment.
+A lean `shadcn-svelte-get` response can include:
 
-## Component Selection Heuristics
+- `installCommand` — official CLI commands per package manager; run the one matching the project.
+- `importPath` and `exports` — read the real barrel exports; prefer the usage snippet's import style from the docs when it differs.
+- `dependencies` and `registryDependencies` — packages and registry items the component actually needs.
+- `variants` and `sizes` — authoritative axes read from the registry source; do not guess extra values.
+- `usage` — a copy-ready primary example.
+- `composition` — part hierarchy when the docs publish one.
+- `docs` and `tooling` — documentation links and the exact Bits UI primitive name, if any.
+- `detail: "full"` adds `rawContent`: full docs for components, or rendered file sources for blocks/charts/registry items.
 
-- Blocks are best for large, opinionated sections such as dashboards, sidebars, or auth screens.
-- Components are best for reusable primitives or controlled composition.
-- Charts should be verified as charts, not guessed from generic component names.
-- Bits UI is for lower-level behavior or API depth, not your first stop for page composition.
-- If a shadcn component maps to a different Bits UI primitive name, keep using the shadcn wrapper in app code unless the user explicitly asks for the primitive internals.
-- Use installed shadcn-svelte primitives as the foundation, then customize them with layout, variants, Tailwind classes, tokens, and scoped CSS only where the design requires it.
+For blocks and charts, lean responses list installed files and metadata without dumping source code. Install them with the CLI and read the files locally; request `detail: "full"` only when you specifically need the source before installing.
 
-## Reporting Back To The User
+## CLI-first component rule
 
-When helpful, briefly tell the user what was verified. Good examples:
+- If an item exists in the registry, add it with the exact `installCommand` from the MCP instead of hand-writing its source.
+- Use the selected package manager. Documented command shapes are `bun x shadcn-svelte@latest add <item>` for Bun and the matching npm/pnpm/yarn launchers; treat MCP output as authoritative over memory. Request `packageManager: "bun"` explicitly when the user uses Bun and no lockfile exists.
+- Run the verified command yourself when command execution is available; do not hand the step to the user.
+- If the project is not initialized, fetch `type: "doc"` for its installation path and run or guide the init flow first.
+- Use `update` for refreshing installed items. Do not pass overwrite flags over local edits without explicit approval.
+- Writing wrappers, compositions, page code, and custom variants around installed components is expected. Recreating upstream registry source by hand is not.
 
-- "I verified `button`, `card`, and `dialog` in the MCP before composing this flow."
-- "The MCP did not surface a native date range picker, so I used verified alternatives instead."
+## Component selection heuristics
 
-This keeps the work grounded and makes the reasoning auditable.
+- Blocks are best for large, opinionated sections; components are better for reusable primitives or controlled composition.
+- Charts should be verified as charts, not guessed from generic names.
+- Bits UI is the behavior layer for shadcn-svelte; use the wrapper in app code and descend only for internals.
+- Compose from the parts and group wrappers shown in the fetched docs. Do not assemble a component's pieces from a different library or from React shadcn/ui examples.
+- If a pattern is missing from the catalog, check whether a composition of verified parts covers it. If not, build a custom Svelte component using the same tokens, accessibility patterns, and Svelte 5 conventions, and tell the user what was custom.
 
-## If The MCP Is Unavailable
+## Anti-hallucination rules
 
-1. Say so plainly — do not improvise commands or props from memory.
-2. Offer setup first: hosted Streamable HTTP `https://shadcn.svelte-apps.me/mcp` (health check `https://shadcn.svelte-apps.me/health`) or local stdio `npx -y shadcn-svelte-mcp` (Bun: `bunx -y shadcn-svelte-mcp`).
-3. Only then fall back to official sources: `https://www.shadcn-svelte.com/docs` (serves `.md` endpoints and an `llms.txt` index) and `https://bits-ui.com` for primitive APIs.
-4. Label anything fetched outside the MCP as web research, and re-verify it against the MCP once it is reconnected.
+- If the MCP cannot find an item, say so and offer the closest verified alternative or a custom composition.
+- Never answer CLI syntax, props, variants, or import paths from memory. Fetch first.
+- Never assume a component exists because it exists in shadcn/ui React or an older shadcn-svelte release. The live catalog decides.
+- Distinguish what the MCP returned from what you assumed or verified in the local project.
+
+## MCP unavailable
+
+1. Say so plainly; do not improvise commands or APIs from memory.
+2. Offer setup first: local stdio `npx -y shadcn-svelte-mcp` (Bun: `bunx -y shadcn-svelte-mcp`), or the hosted endpoint `https://shadcn.svelte-apps.me/mcp` if it is still running; self-host with the repo's HTTP entry if needed.
+3. Only then fall back to official shadcn-svelte documentation (`https://www.shadcn-svelte.com/docs`, which serves `.md` endpoints and `llms.txt`) and Bits UI docs for primitives.
+4. Label anything fetched outside the MCP as web research and re-verify against the MCP when reconnected.
+
+## Reporting back
+
+Briefly mention what was verified and any gap:
+
+- "I verified the search and get results for these blocks before composing the page."
+- "The catalog had no direct match, so I composed this from verified primitives and left it as a local component."

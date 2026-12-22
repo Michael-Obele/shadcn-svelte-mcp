@@ -43,14 +43,16 @@ The MCP server exposes five specialized prompts that users can trigger for step-
 
 - **Purpose**: Offers a comprehensive guide for using `shadcn-svelte` CLI commands.
 - **Arguments**:
-  - `command` (optional): A specific CLI command to learn about (e.g., `add`, `init`).
+  - `command` (optional): A specific CLI command to learn about (e.g., `add`, `init`, `apply`, `registry build`).
+  - `packageManager` (optional): The package manager to use (npm, yarn, pnpm, bun).
 - **Example**: A user asks for help with the `add` command. The AI provides a detailed guide with examples and troubleshooting tips, fetched from the latest documentation.
 
 ### 3.4. `project-init`
 
 - **Purpose**: Guides the user through initializing a new `shadcn-svelte` project from scratch.
 - **Arguments**:
-  - `projectType` (optional): The type of project (e.g., `sveltekit`, `vite`).
+  - `projectType` (optional): The type of project (e.g., `sveltekit`, `vite`, `astro`).
+  - `packageManager` (optional): The package manager to use (npm, yarn, pnpm, bun).
 - **Example**: A user wants to start a `sveltekit` project. The AI provides a complete walkthrough for setting up the project and integrating `shadcn-svelte`.
 
 ### 3.5. `tool-usage`
@@ -88,10 +90,13 @@ The system's reliability is built on a foundation of strict rules and intelligen
 
 Before providing any response involving commands or components, the AI **must** call the appropriate MCP tool to verify the information against the official documentation. It will never rely on internal knowledge.
 
+- `shadcn-svelte-get` returns lean structured metadata by default (`installCommand`, `importPath`, `exports`, `dependencies`, `variants`, `sizes`, `usage`, `composition`); `detail: "full"` adds the complete docs page or registry source.
+- Project context (`components.json` style/registry/aliases/iconLibrary; package manager from `package.json` `packageManager`/`devEngines`, lockfile, Bun runtime fallback, or explicit option) is auto-detected in local runs; callers can override `style` or `packageManager` (including `bun`). The `install-component`, `project-init`, and `cli-usage` prompts accept `packageManager` too.
+
 **Process:**
 
-1.  User asks: "How do I add a button?"
-2.  AI internally calls `shadcnSvelteGetTool(name: "button", type: "component")`.
+1.  User asks: "How do I add a component?"
+2.  AI internally calls `shadcnSvelteGetTool(name: "<verified name>", type: "component")` after discovering the name.
 3.  AI uses the **exact** command returned by the tool in its response.
 
 ### 4.2. Anti-Hallucination Measures
@@ -129,6 +134,8 @@ Each prompt is defined with `definePrompt` from `tmcp/prompt` in `src/mcp/prompt
 ```typescript
 import { definePrompt } from "tmcp/prompt";
 import * as v from "valibot";
+import { resolvePackageManager } from "../../services/project-context.js";
+import { buildInstallLine } from "../tools/utils/shadcn-utils.js";
 
 export const installComponentPrompt = definePrompt(
   {
@@ -139,7 +146,7 @@ export const installComponentPrompt = definePrompt(
     schema: v.object({
       component: v.pipe(
         v.string(),
-        v.description("Name of the component to install (e.g., 'button')"),
+        v.description("Name of the component to install (verify via the MCP)"),
       ),
       packageManager: v.optional(
         v.pipe(
@@ -149,17 +156,27 @@ export const installComponentPrompt = definePrompt(
       ),
     }),
   },
-  async ({ component, packageManager = "npm" }) => ({
-    messages: [
-      {
-        role: "user",
-        content: {
-          type: "text",
-          text: `I want to install the "${component}" component from shadcn-svelte using ${packageManager}.`,
+  async ({ component, packageManager }) => {
+    const pm = await resolvePackageManager(packageManager);
+    return {
+      messages: [
+        {
+          role: "user",
+          content: {
+            type: "text",
+            text: `I want to install the "${component}" component from shadcn-svelte using ${pm}.`,
+          },
         },
-      },
-    ],
-  }),
+        {
+          role: "assistant",
+          content: {
+            type: "text",
+            text: `Verify with shadcn-svelte-get, then run: ${buildInstallLine(component, pm)}`,
+          },
+        },
+      ],
+    };
+  },
 );
 ```
 

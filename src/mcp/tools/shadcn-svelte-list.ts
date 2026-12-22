@@ -53,11 +53,19 @@ export const shadcnSvelteListTool = defineTool(
           ),
         ),
       ),
+      style: v.optional(
+        v.pipe(
+          v.string(),
+          v.description(
+            "Registry style (e.g. nova, vega, lyra). Defaults to components.json style, then nova.",
+          ),
+        ),
+      ),
     }),
   },
-  async ({ type = "all", category }) => {
+  async ({ type = "all", category, style }) => {
     try {
-      const catalog = await getCatalog();
+      const catalog = await getCatalog({ style });
       const needle = category?.toLowerCase();
       const keep = (item: CatalogItem) =>
         !needle || item.category.toLowerCase().includes(needle);

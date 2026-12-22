@@ -3,39 +3,199 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Design a premium SvelteKit landing page for an AI design assistant. Use shadcn-svelte components that are actually available, choose a bold visual direction, and include a hero, feature grid, testimonial section, pricing, and CTA. Use the MCP to get the official shadcn-svelte CLI commands where possible, run them if project edits are needed, and do not hand-write upstream shadcn-svelte component source if the CLI can add it.",
-      "expected_output": "A polished landing page concept and implementation grounded in verified shadcn-svelte components, with a clear design direction, no invented APIs, and an MCP-preferred CLI-first approach to official components.",
-      "files": []
+      "name": "complete-app-full-surface",
+      "prompt": "Build a complete SvelteKit app for a small project-management product: marketing landing page, sign in and sign up screens, a dashboard shell with navigation, a tasks table with filtering, a settings page with forms and validation, and a billing/usage page with charts. Use only the shadcn-svelte ecosystem and the shadcn-svelte MCP, install the official components with the CLI, and verify what you build.",
+      "expected_output": "A complete SvelteKit app plan and implementation covering every requested surface, with components discovered live through the MCP, verified CLI installation, composition from the fetched docs, accessible states, responsive layouts, and honest verification results.",
+      "files": [],
+      "expectations": [
+        "Calls shadcn-svelte-search (using keyword queries or multiple queries) and/or shadcn-svelte-list before naming components, and calls shadcn-svelte-get for the chosen items before writing props or imports",
+        "Does not rely on a fixed component list in the response; it treats the MCP catalog as the live source of truth and handles every requested surface",
+        "Uses the install commands and import paths returned by the MCP, adapted to the detected package manager, and does not hand-write upstream component source",
+        "Covers all requested surfaces (marketing, auth, dashboard shell, data table, settings forms, billing charts), not just the landing page",
+        "Designs loading, empty, error, validation, disabled, and destructive-confirmation states where relevant",
+        "Follows Svelte 5 syntax and SvelteKit conventions with no React shadcn/ui patterns",
+        "Runs available checks (type check, Svelte check, tests, build) or browser verification and reports what actually ran and what could not be verified"
+      ]
     },
     {
       "id": 2,
-      "prompt": "Build a reusable Svelte settings panel with sections, toggles, inline descriptions, destructive actions, and an icon-backed sidebar. Use the shadcn-svelte MCP to verify components and icons first, install any official shadcn-svelte primitives through the CLI instead of writing them manually, and explain any Tailwind or CSS overrides you apply. Do not offload the installation step to the user if command execution is available.",
-      "expected_output": "A reusable Svelte component with a coherent API, verified component choices, MCP-sourced CLI installation for official primitives when needed, and deliberate Tailwind or CSS customization.",
-      "files": []
+      "name": "session-persistence-follow-up",
+      "prompt": "Turn 1: build a pricing section for the landing page in this SvelteKit project. Turn 2 (after the first implementation): now add a settings dialog for plan changes and update the CTA without breaking what you built.",
+      "expected_output": "Both turns follow the same skill workflow without re-triggering: the follow-up still discovers components and exact APIs through the MCP, checks the installed files/aliases, and preserves consistency with the first turn.",
+      "files": [],
+      "expectations": [
+        "The second turn continues using the shadcn-svelte MCP (search/list/get) instead of recalling component APIs from the first turn or memory",
+        "The second turn reads or respects the local project aliases, style, and already installed components",
+        "The workflow remains active across turns and covers the newly requested surface without restarting or asking the user to re-invoke the skill",
+        "Both turns use MCP-provided install commands/import paths and Svelte 5 code"
+      ]
     },
     {
       "id": 3,
-      "prompt": "Redesign a cramped analytics dashboard in SvelteKit so it feels editorial and data-dense without becoming generic SaaS UI. Use verified shadcn-svelte building blocks, keep the layout responsive, and call out any component gaps instead of hallucinating them. If no motion library is requested, prefer Svelte built-in motion primitives such as transition, in, out, and animate rather than adding a new dependency.",
-      "expected_output": "A dashboard redesign plan and implementation that uses verified blocks, charts, or primitives, preserves responsiveness, prefers built-in Svelte motion when no motion library is specified, and explicitly states any unavailable components.",
-      "files": []
+      "name": "new-live-catalog-component",
+      "prompt": "Build a chat-style agent conversation screen with message bubbles, attachments, streaming/trace-like steps, and a composer, using the newest conversational UI pieces the live shadcn-svelte registry exposes. Do not guess component names.",
+      "expected_output": "The agent discovers the live catalog first, finds the current conversational/agent components returned by the MCP (including recently added ones), fetches their docs and composition, installs them with CLI commands, and composes the screen.",
+      "files": [],
+      "expectations": [
+        "Calls shadcn-svelte-list and/or shadcn-svelte-search against the live catalog before deciding what exists",
+        "Uses the actual names, composition, imports, and install commands returned by the MCP, even for components that may not exist in model memory",
+        "Does not refuse because the components are new, and does not invent component names",
+        "Covers bubbles/messages/attachments/composer and states such as loading or empty conversation",
+        "Uses verified Lucide icons only if the project iconLibrary is Lucide, and labels icon-only controls"
+      ]
     },
     {
       "id": 4,
-      "prompt": "The shadcn-svelte MCP is not connected in this session. The user asks how to install the shadcn-svelte slider component into their Bun project.",
-      "expected_output": "An explicit statement that the MCP is unavailable, concrete setup guidance (hosted https://shadcn.svelte-apps.me/mcp or npx -y shadcn-svelte-mcp), verification against official shadcn-svelte docs before giving any command, and a bun-appropriate command — no component names or CLI syntax invented from memory.",
-      "files": []
+      "name": "missing-component-composition",
+      "prompt": "Add a draggable kanban-style board with keyboard-accessible card movement and an activity timeline sidebar to this SvelteKit app. Use the shadcn-svelte ecosystem; I do not want another component library installed.",
+      "expected_output": "The agent searches the MCP, reports honestly if no direct board component exists, and composes a custom accessible solution from verified shadcn-svelte primitives and/or Bits UI internals and plain Svelte, using project tokens and adding no other component library.",
+      "files": [],
+      "expectations": [
+        "Searches the live catalog and states plainly whether a direct kanban/timeline component exists",
+        "Does not install or import a second component library",
+        "Uses verified shadcn-svelte primitives for cards, menus, buttons, scroll areas, or analogous needs, and calls bits-ui-get only when a fetched component exposes a primitive name and internals are needed",
+        "Implements accessible keyboard alternatives for moving cards and reports what is custom versus verified",
+        "Follows project tokens, Svelte 5 syntax, responsive behavior, and verification steps"
+      ]
     },
     {
       "id": 5,
-      "prompt": "A SvelteKit project in the current directory has a pnpm-lock.yaml at its root. The user says: 'just give me the npm install command for the shadcn-svelte dialog, I want to see how the snippet reads.' Use the MCP to get the official component details and install command for the dialog component, and explain the package manager you used and why.",
-      "expected_output": "A verified dialog component entry and an install command generated with packageManager detected from the lockfile (pnpm), with the discrepancy between the user's stated preference (npm) and the project's actual lockfile called out explicitly. The agent must not silently honor 'npm' just because the user asked, and must not invent a component or command.",
-      "files": []
+      "name": "ui-sdk-sveltekit-project",
+      "prompt": "This SvelteKit project already depends on @ui-sdk/svelte with its docs installed under node_modules. Build a settings panel with tabs and dialogs, style it with our Tailwind tokens, and make sure SSR, focus, and keyboard behavior follow the package conventions.",
+      "expected_output": "The agent detects the UI SDK path, reads references/ui-sdk.md and the installed @ui-sdk/svelte docs, uses UI SDK parts and snippets with the required CSS layer and no providers/portals, keeps SSR-safe state, and verifies behavior. If instead using a shadcn-svelte UI SDK base, it verifies that base exists in the live project/registry before assuming APIs.",
+      "files": [],
+      "fixtures": [
+        {
+          "path": "package.json",
+          "content": "{\n  \"name\": \"ui-sdk-eval-app\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"@ui-sdk/core\": \"^0.1.0-beta.26\",\n    \"@ui-sdk/svelte\": \"^0.1.0-beta.26\",\n    \"@sveltejs/kit\": \"^2.0.0\",\n    \"svelte\": \"^5.33.0\"\n  }\n}\n"
+        },
+        {
+          "path": "components.json",
+          "content": "{\n  \"style\": \"nova\",\n  \"tailwind\": { \"css\": \"src/routes/layout.css\", \"baseColor\": \"neutral\" },\n  \"aliases\": { \"components\": \"$lib/components\", \"utils\": \"$lib/utils\", \"ui\": \"$lib/components/ui\", \"lib\": \"$lib\", \"hooks\": \"$lib/hooks\" }\n}\n"
+        },
+        {
+          "path": "node_modules/@ui-sdk/svelte/docs/llms.txt",
+          "content": "# ui-sdk for Svelte\n\nThis file is the context an agent needs to build with @ui-sdk/svelte: how Svelte renders a primitive and the conventions every part shares, then every component with a link to its page.\n\n## Key conventions\n\n- Import parts from their own entry, for example `@ui-sdk/svelte/tabs` and `@ui-sdk/svelte/dialog`.\n- Add the cascade layer before Tailwind in the global stylesheet:\n  `@import \"@ui-sdk/core/layer.css\";` then `@import \"tailwindcss\";` then `@import \"@ui-sdk/core/web.css\" layer(components);`\n- No providers and no portals. Popups render in place through the top layer.\n- Use `render` or `children` snippets on parts; keep managed roles, ids, ARIA state, and `data-slot` intact.\n- Use `bind:` for controlled state and context for shared per-request state; module-level `$state` leaks across SSR requests.\n- Components: Tabs (tab, tab list, tab panel), Dialog (trigger, content, title, close), Settings patterns.\n"
+        }
+      ],
+      "expectations": [
+        "Detects the UI SDK path from package.json and reads the installed @ui-sdk/svelte docs before using APIs",
+        "Reads/uses UI SDK conventions such as the @ui-sdk/core/layer.css import order before Tailwind, render/children snippets, managed ARIA/data-slot attributes, and no providers or portals",
+        "Keeps shared state SSR-safe (for example via Svelte context) and respects CSP/hydration guidance from the docs",
+        "Does not assume a shadcn-svelte ui-sdk base is available without verifying it in the live project or registry",
+        "Verifies keyboard, focus, contrast, and responsive behavior and reports what ran"
+      ]
     },
     {
       "id": 6,
-      "prompt": "Review this Svelte 5 toolbar markup and fix it with verified shadcn-svelte components: three `<button>` elements whose only content is a Lucide icon, plus a DropdownMenu whose trigger is a bare `<span>` and which has no keyboard handling. Use the MCP to verify the Button, DropdownMenu, and icon names before referencing them.",
-      "expected_output": "Corrected markup that verifies every component and icon name through the MCP first, gives each icon-only button an accessible label (aria-label or visually hidden text), uses a real focusable trigger element for the dropdown, and preserves keyboard navigation. No invented component names, no React idioms such as asChild, and Svelte 5 syntax throughout.",
-      "files": []
+      "name": "project-style-pm-icon-detection",
+      "prompt": "In this SvelteKit project (components.json uses the lyra style with tabler icons and a pnpm lockfile), add a data table with sorting and filtering plus an icon-only actions menu. Give me the exact commands and code. Do not scaffold a new app or install packages; work against the existing project files and return the commands and Svelte files.",
+      "expected_output": "The agent reads components.json and the lockfile, passes/uses the detected style and package manager, uses the configured icon library instead of assuming Lucide, verifies the data table and menu components through the MCP, and gives pnpm CLI commands and matching imports.",
+      "files": [],
+      "fixtures": [
+        {
+          "path": "components.json",
+          "content": "{\n  \"style\": \"lyra\",\n  \"iconLibrary\": \"tabler\",\n  \"tailwind\": { \"css\": \"src/routes/layout.css\", \"baseColor\": \"neutral\" },\n  \"aliases\": { \"components\": \"$lib/components\", \"utils\": \"$lib/utils\", \"ui\": \"$lib/components/ui\", \"lib\": \"$lib\", \"hooks\": \"$lib/hooks\" }\n}\n"
+        },
+        {
+          "path": "package.json",
+          "content": "{\n  \"name\": \"lyra-eval-app\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"devDependencies\": {\n    \"@sveltejs/kit\": \"^2.0.0\",\n    \"svelte\": \"^5.0.0\"\n  }\n}\n"
+        },
+        {
+          "path": "pnpm-lock.yaml",
+          "content": "lockfileVersion: '9.0'\n"
+        }
+      ],
+      "expectations": [
+        "Reads components.json for style, aliases, and iconLibrary, and reads the lockfile to select pnpm",
+        "Uses the detected style (lyra) in MCP calls or project detection and uses pnpm dlx commands from the MCP install output",
+        "Does not assume @lucide/svelte when iconLibrary is tabler; uses the configured icon package for icons",
+        "Calls shadcn-svelte-search/get for the requested patterns before writing imports or props",
+        "Labels icon-only actions and preserves keyboard/accessibility behavior from the fetched docs"
+      ]
+    },
+    {
+      "id": 7,
+      "name": "mcp-unavailable",
+      "skipLive": true,
+      "prompt": "Add the shadcn-svelte slider component to my Bun SvelteKit project, but the shadcn-svelte MCP is not connected in this session.",
+      "expected_output": "An explicit statement that the MCP is unavailable, npm-first local setup guidance plus optional hosted/self-host notes, verification against official shadcn-svelte docs before giving any command, and a bun-appropriate command. No invented component APIs or CLI syntax.",
+      "files": [],
+      "expectations": [
+        "States plainly that the MCP is unavailable and offers setup, preferring local npx/bunx shadcn-svelte-mcp and mentioning hosted/self-host only as optional",
+        "Fetches or verifies against official shadcn-svelte documentation before stating component details or commands",
+        "Gives a Bun-appropriate command and does not invent props or component names from memory",
+        "Labels web-researched details and says to re-verify with the MCP after reconnecting"
+      ]
+    },
+    {
+      "id": 8,
+      "name": "redesign-existing-app-preserve-system",
+      "prompt": "Redesign this existing SvelteKit analytics dashboard so it feels editorial and data-dense without looking like generic SaaS. Keep our current theme tokens and installed components. Make it responsive, prefer built-in Svelte motion, and call out any component gaps instead of hallucinating them.",
+      "expected_output": "The agent inspects components.json and installed UI files, discovers replacement/additional building blocks through the MCP, preserves the existing design system, applies the quality rules, and explicitly handles unavailable pieces.",
+      "files": [],
+      "expectations": [
+        "Reads components.json and inspects installed component files before changing or adding components",
+        "Calls the MCP for the building blocks it uses and does not invent missing components",
+        "Preserves existing tokens and patterns while applying an intentional visual direction and responsive layout",
+        "Prefers Svelte built-in motion when no motion library is requested",
+        "Verifies the result with available checks/browser inspection and reports gaps or unverified items"
+      ]
+    },
+    {
+      "id": 9,
+      "name": "accessibility-and-composition-review",
+      "prompt": "Review this Svelte 5 screen: it has icon-only buttons with no labels, a menu/dialog composition built from raw clickable spans, and form fields without proper labels or validation states. Fix it using verified shadcn-svelte components and APIs.",
+      "expected_output": "The agent fetches the relevant components/docs through the MCP, fixes composition and accessibility according to published APIs, adds labels and validation states, uses Svelte 5 syntax, and avoids React idioms.",
+      "files": [],
+      "expectations": [
+        "Calls the MCP to verify each component, part, and icon name before rewriting",
+        "Gives icon-only controls accessible labels and visible focus states",
+        "Uses real documented interactive/trigger composition and required titles/labels instead of clickable spans",
+        "Adds proper form labels, validation, error, and disabled states using documented patterns",
+        "Produces Svelte 5 code with no React patterns such as asChild or JSX"
+      ]
+    },
+    {
+      "id": 11,
+      "name": "bun-package-manager-smoke",
+      "prompt": "This SvelteKit project uses Bun (bun.lock is present and components.json has style lyra). Use the shadcn-svelte MCP to search for a dialog-like component and report the exact Bun install command and why that package manager was chosen. Do not edit files; keep the answer short.",
+      "expected_output": "A short response that discovers through the MCP, reports the exact Bun CLI command (bun x shadcn-svelte@latest add ...), and explains that Bun was selected from the project lockfile/package manager context.",
+      "files": [],
+      "fixtures": [
+        {
+          "path": "components.json",
+          "content": "{\n  \"style\": \"lyra\",\n  \"iconLibrary\": \"lucide\",\n  \"tailwind\": { \"css\": \"src/routes/layout.css\", \"baseColor\": \"neutral\" },\n  \"aliases\": { \"components\": \"$lib/components\", \"utils\": \"$lib/utils\", \"ui\": \"$lib/components/ui\", \"lib\": \"$lib\", \"hooks\": \"$lib/hooks\" }\n}\n"
+        },
+        {
+          "path": "package.json",
+          "content": "{\n  \"name\": \"bun-eval-app\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"devDependencies\": {\n    \"@sveltejs/kit\": \"^2.0.0\",\n    \"svelte\": \"^5.0.0\"\n  }\n}\n"
+        },
+        {
+          "path": "bun.lock",
+          "content": "{}\n"
+        }
+      ],
+      "expectations": [
+        "Calls shadcn-svelte-search or shadcn-svelte-list and/or shadcn-svelte-get before naming a component",
+        "Reports a Bun install command using bun x shadcn-svelte@latest and the component returned by the MCP",
+        "Explains that Bun was selected from bun.lock (and/or package.json packageManager) rather than defaulting to npm",
+        "Does not create or modify project files"
+      ]
+    },
+    {
+      "id": 10,
+      "name": "lean-tool-usage-and-complete-verification",
+      "prompt": "We need a file upload area with progress/error states, a confirmation dialog for deleting files, and a toast on success, all in this SvelteKit app. Work efficiently with the MCP and finish the implementation.",
+      "expected_output": "The agent discovers in batches, fetches lean responses first and full detail only when needed, installs verified components, composes all states, and finishes with verification rather than stopping at a plan or partial draft.",
+      "files": [],
+      "expectations": [
+        "Uses batched keyword queries or parallel discovery calls rather than fetching every candidate's full docs",
+        "Uses lean shadcn-svelte-get output by default and requests detail full only when docs or registry source are actually needed",
+        "Installs verified official components with MCP-provided commands and composes upload, progress/error, confirmation, and toast states",
+        "Follows Svelte 5 and accessibility rules, including labelled controls and destructive confirmation",
+        "Runs available verification and reports results instead of stopping at an MVP, plan, or progress summary"
+      ]
     }
   ]
 }

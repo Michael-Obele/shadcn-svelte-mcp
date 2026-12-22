@@ -492,6 +492,17 @@ test("typo tolerance is preserved", () => {
   expect(top("buton")[0]).toBe("button");
 });
 
+test("limit 1 keeps the best component instead of swapping in a primitive", () => {
+  const dialogCatalog: CatalogItem[] = [
+    ...catalog,
+    item("dialog", "Overlays & Dialogs", "A dialog window.", "bits-ui"),
+  ];
+  const one = searchOnce(buildIndex(dialogCatalog), "dialog", 1);
+  expect(one).toHaveLength(1);
+  expect(one[0].item.type).toBe("component");
+  expect(one[0].item.name).toBe("dialog");
+});
+
 /* ------------------------------------------------------------------ */
 /* bits-ui-get response shape                                          */
 /* ------------------------------------------------------------------ */

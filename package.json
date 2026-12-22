@@ -32,6 +32,8 @@
     "build:npm": "bun build ./src/stdio.ts --target=node --outdir=dist && chmod +x ./dist/stdio.js",
     "check": "tsc --noEmit",
     "check:agents": "node scripts/check-agents-sync.js",
+    "eval:skill": "node scripts/eval-skill.mjs --check",
+    "eval:skill:live": "node scripts/eval-skill.mjs --live",
     "check:deadcode": "fallow dead-code --baseline .fallow/baseline.json",
     "check:audit": "fallow audit --base main",
     "check-versions": "node scripts/check-versions.js",

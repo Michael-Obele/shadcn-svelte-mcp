@@ -23,10 +23,12 @@ Real-time shadcn-svelte docs for AI editors, via [tmcp](https://tmcp.io). Scrape
 - Live shadcn-svelte + [Bits UI](https://bits-ui.com) docs (no stale bundles)
 - 5 tools: list, get, search, icons, Bits UI API
 - 5 guided prompts: install a component, set up theming, CLI usage, project init, and which tool to use when
-- Intent-aware search (concept queries, categories, multi-query) with typo tolerance + install snippets per package manager
-- 1,800+ Lucide icons with import snippets
-- 3-day cache (memory + disk) for fast repeats
-- Optional: a [design skill](#skill) and a [per-editor agent](#agent) on top of the server
+- Style-scoped registry support: reads `components.json` (style, registry, aliases, icon library) automatically in local runs, so new style-specific components and exact install commands work out of the box. Package manager selects from `package.json` `packageManager`/`devEngines`, lockfile, Bun runtime fallback, or explicit `packageManager` option (including Bun)
+- Lean responses by default: `shadcn-svelte-get` returns install commands, import paths, exports, dependencies, variants, sizes, usage, and composition; pass `detail: "full"` for full docs or registry source
+- Intent-aware search (concept queries, categories, multi-query) with typo tolerance + install snippets per package manager, plus a cached search index for fast repeats
+- 2,200+ Lucide icons with import snippets from a single compact tags asset
+- 3-day compact cache (memory + disk) for fast repeats, with parallel source fetching and in-flight deduplication
+- Optional: a complete [design + build skill](#skill) and [per-editor agents](#agent) on top of the server
 
 ## Connect (30 seconds)
 
@@ -47,7 +49,9 @@ claude mcp add shadcn-svelte -- npx -y shadcn-svelte-mcp
 codex mcp add shadcn-svelte -- npx -y shadcn-svelte-mcp
 ```
 
-Needs Node >= 20.9. Bun users: swap `npx` for `bunx`.
+Needs Node >= 20.9. Bun users: swap `npx` for `bunx` (or `bun x`).
+
+**Bun note:** if you run the MCP with `bun` inside a project whose `package.json` pins a different Bun version via `packageManager`, set `BUN_DISABLE_PACKAGE_MANAGER_VERSION=1` in the MCP environment or use the Node launcher (`npx -y shadcn-svelte-mcp`). Otherwise Bun may try to download the pinned version at startup.
 
 **Hosted (shutting down in a few days):** `https://shadcn.svelte-apps.me/mcp` still works for now, but I'm turning it off soon. If your config points here, switch to npm above.
 
@@ -83,21 +87,21 @@ codex mcp add shadcn-svelte --url https://shadcn.svelte-apps.me/mcp
 
 ## Tools
 
-| Tool                   | Use for                                                                                    |
-| ---------------------- | ------------------------------------------------------------------------------------------ |
-| `shadcn-svelte-get`    | Details + install snippet for a known component / block / doc (`packageManager` supported) |
-| `shadcn-svelte-search` | Intent/keyword or multi-query search (`queries`, `category`) when you don't know the exact name |
-| `shadcn-svelte-list`   | Full inventory of components, blocks, charts, docs                                         |
-| `shadcn-svelte-icons`  | Lucide icons (`names`, `limit`, `importLimit`)                                             |
-| `bits-ui-get`          | Low-level Bits UI API (props, events, data attributes)                                     |
+| Tool                   | Use for                                                                                                  |
+| ---------------------- | -------------------------------------------------------------------------------------------------------- |
+| `shadcn-svelte-get`    | Details + install snippet for a known component / block / chart / doc (`packageManager`, `style`, `detail` lean or full) |
+| `shadcn-svelte-search` | Intent/keyword or multi-query search (`queries`, `category`, `type`, `style`) when you don't know the exact name |
+| `shadcn-svelte-list`   | Full live inventory of components, blocks, charts, docs, utilities (`style` optional)                    |
+| `shadcn-svelte-icons`  | Lucide icons (`names`, `query`, `importLimit`); check `components.json` `iconLibrary` first              |
+| `bits-ui-get`          | Low-level Bits UI API (props, events, data attributes)                                                   |
 
-Start with `get`, fall back to `search`, use `bits-ui-get` only for primitive internals.
+Start with `get`, fall back to `search`, use `bits-ui-get` only for primitive internals. The server auto-detects `components.json` style/registry and the package manager (`package.json` `packageManager`/`devEngines`, lockfile, or Bun runtime fallback; explicit option includes Bun) in local runs; pass `style` or `packageManager` only to override.
 
-Try: "Install button", "List all components", "Find date-picker-like components", "Find a dark mode theme toggle button", "Icons for settings", "Bits UI Dialog API".
+Try: "Install a component", "List all components", "Find a conversational UI component", "Find a dark mode theme toggle", "Icons for settings", "Bits UI dialog API".
 
 ## Skill
 
-Polished SvelteKit UI skill at `skills/shadcn-sveltekit-design/SKILL.md`:
+Complete SvelteKit/Svelte build skill at `skills/shadcn-sveltekit-design/SKILL.md`. Once invoked it stays active for the whole session and builds any surface with the live catalog: the skill carries no hardcoded component list, so discovery, exact APIs, install commands, and composition come from the MCP. It includes UI rules, UI SDK guidance for SvelteKit (`@ui-sdk/svelte` and the upstream shadcn-svelte UI SDK base), and evals.
 
 ```bash
 npx skills add Michael-Obele/shadcn-svelte-mcp --skill shadcn-sveltekit-design
@@ -105,8 +109,15 @@ npx skills add Michael-Obele/shadcn-svelte-mcp --skill shadcn-sveltekit-design
 
 The skill lands in `.agents/skills/`, which Zed, Claude Code, OpenCode, and other skills-capable tools all read.
 
+Skill evals live at `skills/shadcn-sveltekit-design/evals/evals.json`:
+
+```bash
+bun run eval:skill       # static validation of skill, references, and eval set (CI-safe)
+bun run eval:skill:live  # optional headless agent runs against the local MCP
+```
+
 > [!WARNING]
-> **Zed users:** use the `npx skills add` command above, not Zed's built-in `agent: create skill from url`. That command imports a single `SKILL.md` from a GitHub URL — it does not fetch the skill's `references/` folder, so the two reference files this skill links to (`references/mcp-workflow.md` and `references/ui-rules.md`) will be missing and the skill will run degraded. To use Zed's URL import anyway, follow it with the [agent snippet](#agent) in your `AGENTS.md`.
+> **Zed users:** use the `npx skills add` command above, not Zed's built-in `agent: create skill from url`. That command imports a single `SKILL.md` from a GitHub URL — it does not fetch the skill's `references/` folder, so the reference files this skill links to will be missing and the skill will run degraded. To use Zed's URL import anyway, follow it with the [agent snippet](#agent) in your `AGENTS.md`.
 
 ## Agent
 
@@ -169,9 +180,13 @@ curl -I https://shadcn.svelte-apps.me/health
 bun install
 bun run dev # http://localhost:3000/mcp, health at /health
 bun run check # type check
+bun run eval:skill # skill static spec + eval set validation
+bun test
 ```
 
-Stdio for local clients: `bun run src/stdio.ts`. Layout: `src/index.ts` (HTTP), `src/stdio.ts`, `src/worker.ts`, `src/mcp/tools/`, `src/mcp/prompts/`, `src/services/`.
+Stdio for local clients: `bun run src/stdio.ts`. Layout: `src/index.ts` (HTTP), `src/stdio.ts`, `src/mcp/tools/`, `src/mcp/prompts/`, `src/services/`.
+
+The MCP resolves the registry style and package manager from the current project when it runs locally (`components.json` + lockfile), falling back to `nova` and npm defaults for hosted runs. Registry URLs use the CLI's style-scoped layout: `/registry/styles/<style>/index.json` and `/registry/styles/<style>/<item>.json`.
 
 ## Contributing
 

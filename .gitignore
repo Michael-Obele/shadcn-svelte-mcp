@@ -8,3 +8,6 @@ dist
 *.db-*
 ai-generated-docs/*
 .cache/*
+.skill-eval-runs/
+.superpowers/
+.nonstop/

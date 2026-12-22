@@ -33,7 +33,7 @@ export const server = new McpServer(
       prompts: { listChanged: true },
     },
     instructions:
-      "Tool routing: shadcn-svelte-get FIRST for any shadcn-svelte query (components, blocks, charts, docs). shadcn-svelte-search for intent/keyword or multi-query discovery (it understands concepts like 'dark mode theme toggle button', accepts multiple `queries`, and filters by `category`), shadcn-svelte-list to enumerate resources or discover categories, shadcn-svelte-icons ONLY for Lucide icons. bits-ui-get ONLY after shadcn-svelte-get returns docs.bitsuiName or tooling.bitsUi.exactName, and only for lower-level primitive internals. SVELTE only — never use React-specific props like 'asChild'. For the full guide, use the tool-usage prompt.",
+      "Live shadcn-svelte catalog (Svelte only, never React). Route: shadcn-svelte-get FIRST for any named component, block, chart, or doc (lean by default; pass detail:\"full\" for full docs/source; returns installCommand, importPath, exports, dependencies, variants, sizes, usage, composition). shadcn-svelte-search for intent/keyword discovery (1-3 nouns; multiple queries + category supported), shadcn-svelte-list to enumerate, shadcn-svelte-icons only for Lucide icons (check components.json iconLibrary), bits-ui-get only with the exactName/docs.bitsuiName from get. Registry style auto-detects from components.json (nova default); package manager auto-detects from package.json/lockfile/Bun runtime (pass packageManager, including bun, to override). Full routing guide: tool-usage prompt.",
   },
 );
 

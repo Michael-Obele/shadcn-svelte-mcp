@@ -134,7 +134,7 @@ async function saveToDisk(
   if (!disk) return;
   try {
     const filePath = disk.path.join(disk.dir, key);
-    await disk.fs.writeFile(filePath, JSON.stringify(entry, null, 2), "utf-8");
+    await disk.fs.writeFile(filePath, JSON.stringify(entry), "utf-8");
   } catch (error) {
     console.error("[Cache] Error writing to disk cache:", error);
   }

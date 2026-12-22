@@ -33,28 +33,41 @@ export const toolUsagePrompt = definePrompt(
 
 ## Tool hierarchy
 
-1. **shadcn-svelte-get** — PRIMARY. Use FIRST for any shadcn-svelte question:
-   components (UI primitives, including sonner), blocks (pre-built sections like dashboards/sidebars),
-   charts, or documentation sections. Returns structured JSON with
-   content, metadata, code blocks, install commands, and warnings.
+1. **shadcn-svelte-get** — PRIMARY. Use FIRST for any named shadcn-svelte item:
+   components, blocks, charts, or documentation sections. Returns structured JSON
+   with install command, import path, exports, dependencies, variants, sizes,
+   usage, and composition. Lean by default; pass \`detail: "full"\` when you need
+   the complete docs page or registry source files.
 2. **shadcn-svelte-search** — Discovery by intent or keyword. Use when you are
    not sure of the exact name, or to find components to install. It understands
    concepts (e.g. "dark mode theme toggle button"), not just names, and it is
-   typo-tolerant. Pass several \`queries\` to search for multiple things in one
-   call, and use \`category\` to narrow results (e.g. "Form & Input"). Returns
-   links, categories, install commands, the exact get call for each match, plus
-   suggestions when nothing matches. Run \`shadcn-svelte-list\` to discover the
-   available categories.
-3. **shadcn-svelte-list** — Enumerate available resources: components, blocks,
-   charts, docs, or Bits UI primitives discovered from the live websites.
-4. **shadcn-svelte-icons** — ONLY for Lucide icons used with lucide-svelte.
-   Never use it for component information. Accepts comma- or space-separated
-   icon names (e.g. 'truck, package') or tag searches. Returns only real icons.
+   typo-tolerant. Send 1-3 keyword nouns, not a question. Pass several
+   \`queries\` to search for multiple things in one call, and use \`category\` to
+   narrow results. Returns links, categories, install commands, the exact get
+   call for each match, plus suggestions when nothing matches. Run
+   \`shadcn-svelte-list\` to discover the available categories.
+3. **shadcn-svelte-list** — Enumerate the live catalog: components, blocks,
+   charts, docs, utilities, or Bits UI primitives discovered from the site.
+4. **shadcn-svelte-icons** — ONLY for Lucide icons used with \`@lucide/svelte\`.
+   Check \`components.json\` \`iconLibrary\` first: do not use it for a project
+   configured with another icon library, and never for component information.
+   Accepts comma- or space-separated icon names (e.g. 'truck, package') or tag
+   searches. Returns only real icons.
 5. **bits-ui-get** — SECONDARY. Bits UI primitive internals ONLY. Use it ONLY after
    shadcn-svelte-get returns \`docs.bitsuiName\` or \`tooling.bitsUi.exactName\`, and
    ONLY when you need the underlying headless primitive API rather than the standard
    shadcn-svelte wrapper. Accepts canonical Bits UI names, PascalCase names,
    component URLs, or some shadcn component names.
+
+## Project context
+
+- Registry style is style-scoped in the CLI (\`/registry/styles/<style>\`). The
+  MCP auto-detects \`components.json\` (style, registry, iconLibrary, aliases) and
+  the package manager (package.json \`packageManager\`/devEngines, lockfile, or
+  Bun runtime when none); pass \`style\` or \`packageManager\` to override. Bun is a
+  first-class choice in every tool/prompt that takes \`packageManager\`.
+- The catalog is live: never rely on a memorized component list. Discover with
+  search/list and read exact APIs with get.
 
 ## Chaining flow (most common pattern)
 

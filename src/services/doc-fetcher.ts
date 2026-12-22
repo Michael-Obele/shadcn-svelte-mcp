@@ -216,44 +216,57 @@ function extractMetadata($: cheerio.CheerioAPI, url: string): DocumentMetadata {
 /**
  * Fetches documentation with caching.
  * Strategy order:
- * 1. Cache (if enabled)
- * 2. Direct .md endpoint (fastest for components)
- * 3. HTML scraping + conversion (fallback)
+ * 1. Shared in-flight request
+ * 2. Cache (if enabled)
+ * 3. Direct .md endpoint (fastest for components)
+ * 4. HTML scraping + conversion (fallback)
  */
+const inFlight = new Map<string, Promise<FetchResult>>();
+
 export async function fetchUrl(
   url: string,
   options: FetchOptions = {},
 ): Promise<FetchResult> {
   const { useCache = true } = options;
+  const inFlightKey = `${useCache ? "cached" : "fresh"}:${url}`;
+  const existing = inFlight.get(inFlightKey);
+  if (existing) return existing;
 
-  // Check cache first if enabled
-  if (useCache) {
-    const cached = await getFromCache<FetchResult>(url);
-    if (cached) {
-      console.log(`[Fetcher] ✓ Retrieved from cache: ${url}`);
-      return cached;
-    }
-  }
-
-  // Strategy 1: Try direct .md endpoint first (fastest for components)
-  const mdResult = await tryFetchMarkdown(url);
-  if (mdResult) {
-    // Cache the result
+  const pending = (async (): Promise<FetchResult> => {
+    // Check cache first if enabled
     if (useCache) {
-      await saveToCache(url, mdResult);
+      const cached = await getFromCache<FetchResult>(url);
+      if (cached) {
+        console.log(`[Fetcher] ✓ Retrieved from cache: ${url}`);
+        return cached;
+      }
     }
-    return mdResult;
+
+    // Strategy 1: Try direct .md endpoint first (fastest for components)
+    const mdResult = await tryFetchMarkdown(url);
+    if (mdResult) {
+      if (useCache) {
+        await saveToCache(url, mdResult);
+      }
+      return mdResult;
+    }
+
+    // Strategy 2: Fall back to simple HTML scraping + conversion
+    const htmlResult = await fetchHtmlAndConvert(url);
+
+    if (htmlResult.success && useCache) {
+      await saveToCache(url, htmlResult);
+    }
+
+    return htmlResult;
+  })();
+
+  inFlight.set(inFlightKey, pending);
+  try {
+    return await pending;
+  } finally {
+    inFlight.delete(inFlightKey);
   }
-
-  // Strategy 2: Fall back to simple HTML scraping + conversion
-  const htmlResult = await fetchHtmlAndConvert(url);
-
-  // Cache the result if successful
-  if (htmlResult.success && useCache) {
-    await saveToCache(url, htmlResult);
-  }
-
-  return htmlResult;
 }
 
 /**

@@ -17,8 +17,9 @@ This file gives concise, actionable instructions for an AI coding agent to be pr
 - Local MCP: `bun run mcp` (stdio transport).
 - Build: `bun run build` (bundles `src/index.ts` + `src/stdio.ts` → `dist/` for Fly.io/Render).
 - Agent sync guard: `bun run check:agents` (fails if the per-editor agent bodies in `agents/` drift apart; `agents-md-snippet.md` is a declared variant).
+- Skill evals: `bun run eval:skill` (static validation of `skills/shadcn-sveltekit-design`, references, and `evals/evals.json`); `bun run eval:skill:live` runs selected prompts through headless OpenCode with the local MCP.
 - Version guard: `bun run check-versions` (`package.json` must match `src/mcp/server.ts`).
-- CI: `.github/workflows/ci.yml` runs `check`, `check:agents`, `check-versions`, `bun test`, and a report-only link check on every push and pull request. Only `bun.lock` exists, so CI uses `bun install --frozen-lockfile` — `npm ci` cannot work in this repo.
+- CI: `.github/workflows/ci.yml` runs `check`, `check:agents`, `check-versions`, `eval:skill`, `bun test`, and a report-only link check on every push and pull request. Only `bun.lock` exists, so CI uses `bun install --frozen-lockfile` — `npm ci` cannot work in this repo.
 
 Important: AI-generated/progress documentation and ephemeral notes
 
@@ -37,14 +38,14 @@ Shell command preference
   - `src/stdio.ts` — `StdioTransport` for local MCP clients.
 - Tools (`src/mcp/tools/*`): each is created with `defineTool(...)` from `tmcp/tool` and follows the pattern: valibot `schema`, `async (input) => tool.text(...) | tool.error(...)`. Examples: `shadcn-svelte-get`, `shadcn-svelte-list`, `shadcn-svelte-icons`, `shadcn-svelte-search`, `bits-ui-get`.
 - Prompts (`src/mcp/prompts/*`): created with `definePrompt(...)` from `tmcp/prompt`, valibot `schema`, return `{ messages: [...] }`.
-- Web scraping services: `src/services/doc-fetcher.ts` (real-time doc fetching), `src/services/catalog.ts` (unified live catalog: `llms.txt` categories + descriptions merged with the `component-discovery.ts` registry index and `bits-ui-discovery.ts`), `src/services/catalog-search.ts` (pure multi-term search core used by the search tool), `src/services/cache-manager.ts` (memory + optional KV + optional disk tiers, 3-day TTL).
+- Web scraping services: `src/services/doc-fetcher.ts` (real-time doc fetching), `src/services/project-context.ts` (`components.json` + lockfile detection, style-scoped registry URLs), `src/services/catalog.ts` (unified live catalog: `llms.txt` categories + descriptions merged with the style-scoped registry index and `bits-ui-discovery.ts`), `src/services/catalog-search.ts` (pure multi-term search core with cached index reuse), `src/services/cache-manager.ts` (memory + disk tiers, compact JSON, 3-day TTL).
 
 4. Project-specific conventions and gotchas (do not invent alternatives)
 
 - Tools use `defineTool` from `tmcp/tool` with **valibot** schemas (`import * as v from "valibot"`) for input validation. Use `v.object({...})`, `v.string()`, `v.number()`, `v.picklist([...])` for string literals, `v.optional(schema, default)` for optional-with-default, and `v.pipe(schema, v.description("..."))` for field descriptions. Tool handlers MUST return content via `tool.text(...)` / `tool.error(...)` from `tmcp/utils` — never a bare string.
 - Prompts use `definePrompt` from `tmcp/prompt` with the same valibot schema conventions and return `{ messages: [...] }` (`role: "user" | "assistant"`, `content: { type: "text", text }`).
 - The version anchor: `version: "x.y.z"` in `src/mcp/server.ts` MUST stay in sync with `package.json` (see `scripts/check-versions.js` / `sync-versions*.js`; regex is `version:\s*"[^"]+",`).
-- Web scraping approach: tools fetch documentation in real-time from shadcn-svelte.com (`.md` endpoints, `llms.txt`, Cheerio+Turndown HTML fallback). Components are discovered dynamically from the live website.
+- Web scraping approach: tools fetch documentation in real-time from shadcn-svelte.com (`.md` endpoints, `llms.txt`, Cheerio+Turndown HTML fallback). Components are discovered dynamically from the live style-scoped registry (`/registry/styles/<style>/`). Project context reads `components.json` and package manager from `package.json` `packageManager`/`devEngines`, lockfile, Bun runtime fallback, or explicit `packageManager` option (including `bun`).
 - The cache manager loads `node:fs` dynamically so it stays loadable on runtimes without it, degrading to memory-only. Do not add static `node:*` imports to shared services.
 - **Test file organization**: ALWAYS place test files in the `test/` directory at the repository root, never in `src/`. Use `git mv` when moving files to preserve version history.
 

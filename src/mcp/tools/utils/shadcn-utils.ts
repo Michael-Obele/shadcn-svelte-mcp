@@ -4,19 +4,20 @@
  */
 
 import { fetchJson } from "../../../services/http.js";
+import { getFromCache, saveToCache } from "../../../services/cache-manager.js";
+import { findRegistryEntry } from "../../../services/component-discovery.js";
+import {
+  resolveProjectContext,
+  styleRegistryItemUrl,
+  DEFAULT_REGISTRY,
+  DEFAULT_STYLE,
+  type PackageManager,
+} from "../../../services/project-context.js";
 
-/** Supported package managers for install commands. */
-export type PackageManager = "npm" | "yarn" | "pnpm" | "bun";
-
-/** Detects if a component name is a block/chart (registry-sourced item). */
-export function isBlock(name: string): boolean {
-  return /^(chart|dashboard|sidebar|demo|new-components|login|signup|otp|calendar)-/i.test(
-    name,
-  );
-}
+export type { PackageManager } from "../../../services/project-context.js";
 
 /** CLI prefix for one-off commands: npx / yarn dlx / pnpm dlx / bun x. */
-function getInstallPrefix(pm?: string): string {
+export function packageRunnerPrefix(pm?: PackageManager): string {
   if (!pm) return "npx";
   if (pm === "npm") return "npx";
   if (pm === "yarn") return "yarn dlx";
@@ -90,14 +91,27 @@ function addVerb(pm?: string): string {
   return pm === "npm" ? "install" : "add";
 }
 
+/** Single-line shadcn-svelte CLI command for any subcommand. */
+export function shadcnCliCommand(args: string, pm?: PackageManager): string {
+  return `${packageRunnerPrefix(pm)} shadcn-svelte@latest ${args}`.trim();
+}
+
 /** Single-line shadcn-svelte CLI install command for markdown output. */
 export function buildInstallLine(name: string, pm?: PackageManager): string {
-  return `${getInstallPrefix(pm)} shadcn-svelte@latest add ${name}`;
+  return shadcnCliCommand(`add ${name}`, pm);
 }
 
 /** Single-line package install command: `bun add @lucide/svelte`. */
 export function packageInstallLine(pkg: string, pm?: PackageManager): string {
   return `${npmClient(pm)} ${addVerb(pm)} ${pkg}`;
+}
+
+/** Runs a package.json script with the project's package manager. */
+export function scriptCommand(script: string, pm?: PackageManager): string {
+  if (pm === "pnpm") return `pnpm ${script}`;
+  if (pm === "yarn") return `yarn ${script}`;
+  if (pm === "bun") return `bun run ${script}`;
+  return `npm run ${script}`;
 }
 
 export function shadcnComponentUrl(name: string): string {
@@ -167,10 +181,6 @@ export function groupByPrefix(
     if (isChart) {
       const parts = name.split("-");
       category = parts.length > 2 ? parts[1] : "other";
-    } else if (name.startsWith("demo-sidebar")) {
-      category = "demo-sidebar";
-    } else if (name.startsWith("new-components")) {
-      category = "new-components";
     } else {
       category = name.split("-")[0];
     }
@@ -255,6 +265,11 @@ export interface RegistryFetchResult {
   registryType?: string;
   /** Raw registry payload, so callers can read real deps/exports/variants. */
   item?: RegistryItem;
+}
+
+export interface RegistryLookupOptions {
+  style?: string;
+  registry?: string;
 }
 
 interface RegistryFile {
@@ -345,51 +360,72 @@ async function fetchRegistryData(url: string): Promise<{
   error?: string;
 }> {
   try {
-    return { data: await fetchJson<RegistryItem>(url) };
+    const cached = await getFromCache<RegistryItem>(url);
+    if (cached) return { data: cached };
+    const data = await fetchJson<RegistryItem>(url);
+    await saveToCache(url, data);
+    return { data };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Unknown error" };
   }
 }
 
+/** Candidate URLs for an item, style-scoped first with legacy fallbacks. */
+async function registryItemUrls(
+  name: string,
+  options: RegistryLookupOptions = {},
+): Promise<string[]> {
+  const context = await resolveProjectContext(options);
+  const style = context.style || DEFAULT_STYLE;
+  const registry = context.registry || DEFAULT_REGISTRY;
+  const entry = await findRegistryEntry(name, { style, registry });
+
+  if (entry?.entry.relativeUrl) {
+    return [
+      styleRegistryItemUrl(registry, style, entry.entry.relativeUrl),
+    ];
+  }
+
+  const urls = [styleRegistryItemUrl(registry, style, name)];
+  const isDefaultRegistry =
+    registry.replace(/\/+$/, "") === DEFAULT_REGISTRY;
+  if (isDefaultRegistry) {
+    urls.push(
+      `https://shadcn-svelte.com/api/block/${name}`,
+      `https://shadcn-svelte.com/registry/${name}.json`,
+    );
+  }
+  return urls;
+}
+
 /**
- * Fetches a registry item by name: tries /api/block first, falls back to
- * raw /registry/{name}.json. Accepts registry:block and registry:ui.
+ * Fetches a registry item by name: style-scoped registry first, with legacy
+ * /api/block and /registry fallbacks for older self-hosted registries.
  */
 export async function fetchRegistryItem(
   name: string,
   packageManager?: PackageManager,
+  options: RegistryLookupOptions = {},
 ): Promise<RegistryFetchResult> {
   console.log(`[Fetcher] Fetching registry item: ${name}`);
-  const block = await fetchRegistryData(
-    `https://shadcn-svelte.com/api/block/${name}`,
-  );
-  if (
-    block.data &&
-    (block.data.type === "registry:block" || block.data.type === "registry:ui")
-  ) {
-    return {
-      success: true,
-      code: renderRegistryMarkdown(block.data, name, packageManager),
-      registryType: block.data.type,
-      item: block.data,
-    };
+  let lastError: string | undefined;
+
+  for (const url of await registryItemUrls(name, options)) {
+    const { data, error } = await fetchRegistryData(url);
+    if (data && (!data.type || data.type.startsWith("registry:"))) {
+      return {
+        success: true,
+        code: renderRegistryMarkdown(data, name, packageManager),
+        registryType: data.type,
+        item: data,
+      };
+    }
+    lastError = error ?? lastError;
   }
-  // /api/block 404s for some items (demo-sidebar, new-components-01,
-  // registry-only UI like form) — fall back to raw registry JSON.
-  const raw = await fetchRegistryData(
-    `https://shadcn-svelte.com/registry/${name}.json`,
-  );
-  if (!raw.data) {
-    return {
-      success: false,
-      error: raw.error || block.error || `Registry item "${name}" not found`,
-    };
-  }
+
   return {
-    success: true,
-    code: renderRegistryMarkdown(raw.data, name, packageManager),
-    registryType: raw.data.type,
-    item: raw.data,
+    success: false,
+    error: lastError || `Registry item "${name}" not found`,
   };
 }
 
@@ -403,11 +439,13 @@ export async function fetchRegistryItem(
  */
 export async function fetchRegistryItemData(
   name: string,
+  options: RegistryLookupOptions = {},
 ): Promise<RegistryItem | undefined> {
-  const raw = await fetchRegistryData(
-    `https://shadcn-svelte.com/registry/${name}.json`,
-  );
-  return raw.data;
+  for (const url of await registryItemUrls(name, options)) {
+    const { data } = await fetchRegistryData(url);
+    if (data) return data;
+  }
+  return undefined;
 }
 
 /** Strips a version range, keeping scoped packages intact (`@lucide/svelte@^1` -> `@lucide/svelte`). */
@@ -735,7 +773,7 @@ function cleanHeading(raw: string): string {
     .trim();
 }
 
-/** Section titles that are guidance rather than a runnable example. */
+/** Section titles that are guidance rather than a variant or runnable example. */
 const NON_EXAMPLE_SECTIONS = new Set([
   "installation",
   "usage",
@@ -748,6 +786,16 @@ const NON_EXAMPLE_SECTIONS = new Set([
   "contributing",
   "dark mode",
   "installation notes",
+  "composition",
+  "features",
+  "accessibility",
+  "states",
+  "sizes",
+  "variants",
+  "variants and sizes",
+  "demo",
+  "preview",
+  "anatomy",
 ]);
 
 /** All cleaned doc headings in the page. */
@@ -807,23 +855,15 @@ export function extractVariants(
   const found = new Set<string>();
   const tag = componentName ? pascalCase(componentName) : undefined;
 
-  // Section headings such as `## [Default](#default)` name the variants, and
-  // document order is the order an agent should expect to read them in.
+  // Derive values from the page's own headings and the component's own prop
+  // usage. No component or variant names are hardcoded: the registry axis is
+  // authoritative when present, and this fallback only reads what the page
+  // actually says.
   const headings = docHeadings(content).map((h) => h.toLowerCase());
-  const commonVariantNames = [
-    "default",
-    "secondary",
-    "destructive",
-    "outline",
-    "ghost",
-    "link",
-    "success",
-    "warning",
-    "info",
-  ];
-  const headingSet = new Set(headings);
-  for (const name of commonVariantNames) {
-    if (headingSet.has(name)) found.add(name);
+  for (const heading of headings) {
+    if (NON_EXAMPLE_SECTIONS.has(heading)) continue;
+    if (heading.includes(" ")) continue;
+    if (heading.length > 1) found.add(heading);
   }
 
   // Then anything the examples demonstrate on the component's own tag.
@@ -847,21 +887,30 @@ export function extractSizes(
 }
 
 /**
- * Gets description for common variants
+ * Short generic description for a docs-derived variant value.
+ *
+ * The static list this used to carry was a component-API guess; docs and the
+ * registry are the source of truth for what a variant means.
  */
 function getVariantDescription(variant: string): string {
-  const descriptions: Record<string, string> = {
-    default: "Primary style with default background",
-    secondary: "Secondary style with muted background",
-    destructive: "Destructive action style, typically red",
-    outline: "Outlined style with transparent background and border",
-    ghost: "Minimal style with no background or border",
-    link: "Styled as a text link",
-    success: "Indicates a successful action, typically green",
-    warning: "Indicates a warning, typically orange/yellow",
-    info: "Indicates informational content, typically blue",
-  };
-  return descriptions[variant] || `Variant: ${variant}`;
+  return `Variant: ${variant}`;
+}
+
+/**
+ * Extracts the Composition section from docs pages that publish one.
+ *
+ * Newer components document their parts as a small tree in a Composition
+ * section. Returning it when present lets an agent mix parts without hardcoding
+ * a component list in the skill.
+ */
+export function extractComposition(content: string): string | undefined {
+  if (!content) return undefined;
+  const match = content.match(
+    /(?:^|\n)#{2,4}\s+\[?Composition\]?(?:\([^)]*\))?[^\n]*\n([\s\S]*?)(?=\n#{2,4}\s+|$)/,
+  );
+  if (!match) return undefined;
+  const body = match[1].trim();
+  return body.length > 0 ? body : undefined;
 }
 
 /**

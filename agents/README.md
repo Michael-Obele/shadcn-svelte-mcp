@@ -43,4 +43,4 @@ cp agents/vscode-shadcn-svelte.agent.md <your-project>/.github/agents/shadcn-sve
 
 ## Pairing with the skill
 
-The deeper design guidance (visual direction, UI rules, MCP workflow) lives in the skill — install both for full coverage. See the repo [README → Skill](../README.md#skill) for the install command and the note on installing it in Zed.
+The deeper design and build guidance (session-persistent workflow, live-catalog discovery with no hardcoded component inventory, visual direction, UI rules, UI SDK guidance, MCP workflow, and evals) lives in the skill — install both for full coverage. See the repo [README → Skill](../README.md#skill) for the install command, eval commands, and the note on installing it in Zed.

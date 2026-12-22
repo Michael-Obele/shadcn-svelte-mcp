@@ -3,6 +3,7 @@ import { tool } from "tmcp/utils";
 import * as v from "valibot";
 import { getFromCache, saveToCache } from "../../services/cache-manager.js";
 import { fetchWithTimeout } from "../../services/http.js";
+import { resolvePackageManager } from "../../services/project-context.js";
 import {
   codeBlock,
   normalizeName as normalizeIconName,
@@ -151,6 +152,39 @@ function scoreIconMatch(
   return score;
 }
 
+/**
+ * Loads the Lucide tags asset (one entry per icon, with search tags).
+ *
+ * The tags file carries every icon key plus its tags, so the icon-nodes file
+ * (another ~900 KB) is only a fallback when tags are unavailable.
+ */
+async function loadIconData(): Promise<{
+  allIcons: string[];
+  tagsData: Record<string, string[]>;
+}> {
+  const tagsUrl = "https://unpkg.com/lucide-static@latest/tags.json";
+  try {
+    const tags = await loadIconAsset<Record<string, string[]>>(
+      tagsUrl,
+      "tags data",
+    );
+    if (tags) {
+      const allIcons = Object.keys(tags);
+      if (allIcons.length > 0) {
+        return { allIcons, tagsData: tags };
+      }
+    }
+  } catch (error) {
+    console.warn("[Icons] Tags asset failed, falling back to icon nodes:", error);
+  }
+
+  const iconsUrl = "https://unpkg.com/lucide-static@latest/icon-nodes.json";
+  const iconData =
+    (await loadIconAsset<Record<string, unknown>>(iconsUrl, "icon data")) ??
+    {};
+  return { allIcons: Object.keys(iconData), tagsData: {} };
+}
+
 /** Loads a JSON asset: cache first (memory/KV/disk), then the CDN. */
 async function loadIconAsset<T extends object>(
   url: string,
@@ -294,8 +328,7 @@ function renderIconsMarkdown(data: IconsRenderData): string {
         recommendedReason = "name starts with query";
       else recommendedReason = "highest relevance based on tags and name";
       iconList += `\n**Recommended icon:** **${recommendedIcon}** (${recommendedReason}).\n`;
-      iconList += `If you only need one icon, request it by passing the name in the \`names\` parameter or set \`limit: 1\`.\n`;
-      iconList += `\n**Heuristics used:**\n- Exact name match\n- Name prefix\n- Tag overlap\n- Highest relevance score\n`;
+      iconList += `If you only need one icon, pass it via \`names\` or set \`limit: 1\`.\n`;
     }
   }
 
@@ -307,7 +340,7 @@ export const shadcnSvelteIconsTool = defineTool(
   {
     name: "shadcn-svelte-icons",
     description:
-      "Search real Lucide icons for lucide-svelte by name or tag (1600+ icons, no hallucination). Icons only — for components use shadcn-svelte-get, shadcn-svelte-search, or shadcn-svelte-list. Accepts comma- or space-separated names (e.g. 'truck, package').",
+      "Search real Lucide icons for @lucide/svelte by name or tag. Icons only (not components). Check components.json iconLibrary first: only use this tool when the project uses Lucide. Accepts comma- or space-separated names (e.g. 'truck, package').",
     schema: v.object({
       query: v.optional(
         v.pipe(
@@ -340,52 +373,34 @@ export const shadcnSvelteIconsTool = defineTool(
           v.number(),
           v.description("Maximum number of icons to return (default: 50)"),
         ),
-        100,
+        50,
       ),
       packageManager: v.optional(
         v.pipe(
           v.picklist(["npm", "yarn", "pnpm", "bun"]),
           v.description(
-            "Optional package manager for install commands. If omitted, the tool will use a recommended default (npx/PNPM/Yarn/bun as appropriate).",
+            "Package manager for install commands (npm, yarn, pnpm, or bun). Auto-detects from package.json packageManager, lockfile, or Bun runtime when omitted.",
           ),
         ),
       ),
     }),
   },
   async (input) => {
-    const { query, limit = 100, importLimit = 10, packageManager } = input;
+    const { query, limit = 50, importLimit = 10, packageManager } = input;
     let { names } = input;
 
     try {
-      // URLs for Lucide data
-      const iconsUrl = "https://unpkg.com/lucide-static@latest/icon-nodes.json";
-      const tagsUrl = "https://unpkg.com/lucide-static@latest/tags.json";
+      const pm = await resolvePackageManager(packageManager);
+      const { allIcons, tagsData } = await loadIconData();
 
-      // Fetch icon data with caching
-      const iconData =
-        (await loadIconAsset<Record<string, unknown>>(iconsUrl, "icon data")) ??
-        {};
-      const allIcons = Object.keys(iconData);
-
-      // Resolve multi-name queries against the real icon list. Needs the
-      // fetched data: space-separated words fall through to fuzzy search
-      // unless every word (or the dashed whole) is an exact icon name.
+      // Resolve multi-name queries against the real icon list. Space-separated
+      // words fall through to fuzzy search unless every word (or the dashed
+      // whole) is an exact icon name.
       if (query && !names) {
         names = resolveNamesFromQuery(
           query,
           new Set(allIcons.map((name) => name.toLowerCase())),
         );
-      }
-
-      // Fetch tags data with caching (only if searching)
-      let tagsData: Record<string, string[]> = {};
-      if (query || (names && names.length > 0)) {
-        tagsData =
-          (await loadIconAsset<Record<string, string[]>>(
-            tagsUrl,
-            "tags data",
-            false,
-          )) ?? {};
       }
 
       // Filter icons if query provided
@@ -447,7 +462,7 @@ export const shadcnSvelteIconsTool = defineTool(
           limit,
           tags: tagsData,
           importLimit,
-          packageManager,
+          packageManager: pm,
           missingIcons,
         }),
       );
