@@ -1,3 +1,10 @@
+# [1.15.0](https://github.com/Michael-Obele/shadcn-svelte-mcp/compare/v1.14.0...v1.15.0) (2026-12-22)
+
+
+### Features
+
+* live-catalog skill, style registry, bun ([5f2983a](https://github.com/Michael-Obele/shadcn-svelte-mcp/commit/5f2983aefea4ff5ec25f25d6091db0c0c62516af))
+
 # [1.14.0](https://github.com/Michael-Obele/shadcn-svelte-mcp/compare/v1.13.0...v1.14.0) (2026-10-03)
 
 
